@@ -8,6 +8,10 @@
 
 *Captura del escenario Peñalolén (manzanas censales): contornos de manzanas INE 2024, IDs de agentes y rutas OSM.*
 
+![Streamlit del modo optimizado OR-Tools en manzanas](docs/piloto-penalolen-ortools.png)
+
+*Captura del modo optimizado: tours diarios OR-Tools sobre la red OSM, con depósito en PL1 o PT1.*
+
 Demo conceptual TRL~2 de simulación basada en agentes para la red municipal/territorial de captación de reciclables. El material entra por rutas de gestores, compras a recicladores y entrega voluntaria a bateas o puntos limpios; se acopia y pretrata; se despacha a valorizadoras. Solo los kilos conciliados (despacho R y ticket V) avanzan la meta REP, con retardo de información.
 
 No es el entregable FONDEF completo (L1–L8). Los números del escenario Peñalolén son supuestos documentados, no datos auditados de la plataforma GIRO.
@@ -32,7 +36,7 @@ source .venv/bin/activate
 streamlit run giro_abm_app.py
 ```
 
-Abre `http://localhost:8501`. Elige el escenario, revisa los supuestos en la barra lateral, ajusta los controles y pulsa **Correr**. En Peñalolén verás el mapa Folium con IDs, rutas de gestores sobre calles, series Plotly, tabla de agentes y descargas CSV/PNG. En **Peñalolén (manzanas censales)** el mapa suma el contorno tenue de las manzanas INE.
+Abre `http://localhost:8501`. Elige el escenario, revisa los supuestos en la barra lateral, ajusta los controles y pulsa **Correr**. En Peñalolén verás el mapa Folium con IDs, rutas de gestores sobre calles, series Plotly, tabla de agentes y descargas CSV/PNG. En **Peñalolén (manzanas censales)** el mapa suma el contorno tenue de las manzanas INE. En ese escenario aparece el selector **Modo de ruteo**: *Heurístico* (el comportamiento anterior) u *Optimizado (OR-Tools VRP)*.
 
 ## CLI
 
@@ -40,10 +44,11 @@ Abre `http://localhost:8501`. Elige el escenario, revisa los supuestos en la bar
 source .venv/bin/activate
 python3 giro_abm_piloto.py --scenario penalolen_demo --seed 7 --steps 120
 python3 giro_abm_piloto.py --scenario penalolen_manzanas --seed 7 --steps 120
+python3 giro_abm_piloto.py --scenario penalolen_manzanas --ruteo optimizado --seed 7 --steps 120
 python3 giro_abm_piloto.py --scenario abstracto --seed 7 --steps 120 --out ./salida
 ```
 
-Opciones: `--scenario` (`abstracto` | `penalolen_demo` | `penalolen_manzanas`), `--seed`, `--steps`, `--umbral`, `--out`. Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`.
+Opciones: `--scenario` (`abstracto` | `penalolen_demo` | `penalolen_manzanas`), `--ruteo` (`heuristico` | `optimizado`, solo manzanas), `--seed`, `--steps`, `--umbral`, `--out`. Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`.
 
 ## NetLogo
 
@@ -57,7 +62,7 @@ El modelo NetLogo cubre el escenario abstracto. El escenario georreferenciado de
 
 - **abstracto** — rectángulo ilustrativo 32×32, sin georreferencia. Es el default del CLI.
 - **penalolen_demo** — comuna Peñalolén (RM) con polígono OSM, sitios ilustrativos, IDs de agentes y supuestos en YAML. Es el default de Streamlit.
-- **penalolen_manzanas** — mismo territorio y ruteo OSM, con hogares, bateas y gestores colocados sobre manzanas censales del Censo 2024 (INE). La generación de cada hogar de la muestra se escala con `n_hog` de su manzana.
+- **penalolen_manzanas** — mismo territorio y ruteo OSM, con hogares, bateas y gestores colocados sobre manzanas censales del Censo 2024 (INE). La generación de cada hogar de la muestra se escala con `n_hog` de su manzana. Admite ruteo heurístico o el modo optimizado OR-Tools.
 
 ## Datos
 
@@ -83,7 +88,22 @@ Filtro `CUT=13122` (Peñalolén). Campos conservados: identificador `MANZENT`, d
 
 En Peñalolén los gestores recorren la red vial OSM hacia hogares, bateas sobre umbral, punto limpio o pretratamiento. El grafo se carga desde `data/penalolen_drive.graphml`. Si falta, el piloto intenta descargarlo (requiere red y `osmnx`) y lo cachea. Si la red no está disponible, los gestores se mueven en línea recta.
 
-El ruteo es un camino más corto diario sobre la red (`length` en metros), no un tour VRP. En el escenario abstracto el movimiento es en línea recta.
+En el escenario abstracto el movimiento es en línea recta. En `penalolen_demo` y en el modo por defecto de `penalolen_manzanas` el ruteo heurístico sigue un camino más corto diario sobre la red (`length` en metros).
+
+### Modo optimizado (OR-Tools), solo `penalolen_manzanas`
+
+Cada día el piloto arma las paradas y resuelve un VRP:
+
+- **Paradas:** bateas con nivel ≥ umbral de retiro; una muestra de hogares con kg pendientes (tope `vrp_max_hogares`); depósito en PL1 o PT1, el más cercano por red al gestor. Las bateas bajo umbral no entran al problema.
+- **Flota:** un vehículo por gestor. Capacidad = `capacidad_camion`. Tope de paradas (`vrp_max_paradas`) y jornada (`vrp_jornada_min`), con tiempo de servicio por hogar o batea.
+- **Viaje:** matriz de distancia (m) y tiempo (s) sobre el grafo *drive* OSM. El tiempo usa `maxspeed` cuando existe; si no, `vrp_velocidad_kmh`.
+- **Qué se optimiza:** se minimiza la distancia recorrida. Las paradas son opcionales con penalización de no servicio, así que el solver puede dejar alguna fuera si no cabe en capacidad, jornada o tope de paradas.
+- **Meta REP (suave):** la trayectoria de referencia es lineal hasta `meta_anual_kg` en el horizonte. Si los kg conciliados van atrasados, sube la prioridad de bateas más llenas y de hogares en manzanas con más `n_hog`. No es una restricción dura ni un nowcast.
+- **Rezago:** las paradas no servidas ruedan al día siguiente y ganan prioridad. En este modo no hay retiro “de patio” instantáneo de bateas.
+
+Las series siguen la cadena recolectado → despacho R → ticket V → conciliado, más desbordes y la brecha respecto de la trayectoria de meta. El mapa muestra el tour diario de cada gestor.
+
+Límites: es un piloto TRL~2, no un plan de ruteo GIRO calibrado. Sitios, tiempos de servicio, jornada y meta son supuestos. El solver usa un límite corto de tiempo y no garantiza el óptimo global.
 
 ## Limitaciones
 
@@ -91,8 +111,8 @@ El ruteo es un camino más corto diario sobre la red (`length` en metros), no un
 - Sin L1/L2/L3; los retardos son reglas piloto, no calibradas con la plataforma GIRO.
 - Sitios PL/PT/V de Peñalolén ilustrativos, no oficiales.
 - En `penalolen_manzanas` los hogares son una muestra; no se simulan los 74 510 hogares censales. La escala usa `n_hog` relativo a la mediana de manzanas ocupadas.
-- El ruteo sigue siendo un camino más corto diario, no un tour VRP por manzana.
-- NetLogo no replica aún el escenario geo.
+- El modo heurístico sigue siendo un camino más corto diario. El modo optimizado es un VRP piloto, no un plan GIRO calibrado ni un óptimo certificado.
+- NetLogo no replica aún el escenario geo ni el VRP.
 
 ## Archivos
 
@@ -105,6 +125,7 @@ El ruteo es un camino más corto diario sobre la red (`length` en metros), no un
 | `data/` | YAML, GeoJSON comunal, manzanas censales y GraphML de Peñalolén |
 | `docs/piloto-penalolen.png` | Captura ilustrativa de la demo en Peñalolén |
 | `docs/piloto-penalolen-manzanas.png` | Captura del mapa Folium con manzanas censales |
+| `docs/piloto-penalolen-ortools.png` | Captura del modo optimizado OR-Tools |
 | `piloto-abm-residuos.md` | Notas del piloto |
 | `plan-mejoras-tlr2.md` | Plan del sprint TRL~2 |
 | `LICENSE` | MIT |

@@ -160,6 +160,30 @@ with st.sidebar:
         )
         show_hogares = st.checkbox("Mostrar hogares en el mapa", value=True)
 
+    ruteo_mode = "heuristico"
+    if scenario_id == "penalolen_manzanas":
+        st.subheader("Ruteo de gestores")
+        ruteo_label = st.radio(
+            "Modo de ruteo",
+            options=["heuristico", "optimizado"],
+            format_func=lambda m: (
+                "Heurístico (camino más corto diario)"
+                if m == "heuristico"
+                else "Optimizado (OR-Tools VRP)"
+            ),
+            help=(
+                "El modo optimizado arma un VRP diario con capacidad, jornada y "
+                "prioridad suave de la meta REP. No es un plan GIRO calibrado."
+            ),
+        )
+        ruteo_mode = ruteo_label
+        if ruteo_mode == "optimizado":
+            st.caption(
+                "Paradas: bateas sobre umbral y una muestra de hogares. "
+                "Cada gestor es un vehículo con capacidad y tope de paradas/jornada; "
+                "deposita en PL1 o PT1. Lo no servido pasa al día siguiente."
+            )
+
     correr = st.button("Correr", type="primary", use_container_width=True)
 
 if "model" not in st.session_state:
@@ -191,8 +215,16 @@ if correr:
         params.n_bateas = int(n_bateas)
         if scenario_id not in ("penalolen_demo", "penalolen_manzanas"):
             params.n_valorizadoras = int(n_valorizadoras)
+        params.routing_mode = (
+            ruteo_mode if scenario_id == "penalolen_manzanas" else "heuristico"
+        )
 
-        with st.spinner("Simulando…"):
+        spin = (
+            "Simulando rutas OR-Tools…"
+            if params.routing_mode == "optimizado"
+            else "Simulando…"
+        )
+        with st.spinner(spin):
             model = run_simulation(params, scenario_meta=scenario_meta)
             st.session_state.model = model
             st.session_state.resumen = summary_dict(model)
@@ -208,7 +240,7 @@ if model is None:
     st.info("Configura el escenario y parámetros en la barra lateral y pulsa **Correr**.")
     st.stop()
 
-c1, c2, c3, c4, c5 = st.columns(5)
+c1, c2, c3, c4, c5, c6 = st.columns(6)
 c1.metric("Avance meta", f"{resumen['avance_meta_pct']:.1f}%")
 c2.metric("Conciliados", f"{resumen['kg_conciliados']:.0f} kg")
 c3.metric("Tickets V", f"{resumen['kg_tickets_V']:.0f} kg")
@@ -217,12 +249,21 @@ c5.metric(
     "Desbordes / retiros",
     f"{resumen['desbordes_bateas']} / {resumen['retiros_bateas']}",
 )
+c6.metric("Brecha meta", f"{resumen.get('brecha_meta_kg', 0):.0f} kg")
 
 st.markdown(
     f"**Escenario:** {scenario_meta.get('nombre', model.p.scenario_id)} · "
     f"días={resumen['días']} · meta={resumen['meta_kg']:.0f} kg · "
-    f"ruteo: {resumen.get('ruteo', model.routing_status)}"
+    f"ruteo: {resumen.get('ruteo', model.routing_status)} · "
+    f"modo: {resumen.get('modo_ruteo', model.p.routing_mode)}"
 )
+if model.p.routing_mode == "optimizado" and model.last_vrp:
+    st.caption(
+        f"Último día VRP ({model.last_vrp.get('solver')}): "
+        f"{model.last_vrp.get('servidas', 0)} paradas servidas, "
+        f"{model.last_vrp.get('no_servidas', 0)} no servidas (ruedan), "
+        f"prioridad meta={'sí' if model.last_vrp.get('meta_lag') else 'no'}."
+    )
 if model.p.coord_mode == "geo" and model.router is None:
     st.warning(
         "No hay red vial cargada; los gestores se mueven en línea recta. "
@@ -249,6 +290,11 @@ with tab_folium:
                 caption += (
                     " Las manzanas censales INE se dibujan con contorno claro; "
                     "al pasar el cursor se ven hogares y personas del Censo 2024."
+                )
+            if model.p.routing_mode == "optimizado":
+                caption += (
+                    " En modo optimizado cada ruta de color es el tour diario "
+                    "OR-Tools del gestor (paradas y depósito PL1/PT1)."
                 )
             st.caption(caption)
         except Exception as exc:

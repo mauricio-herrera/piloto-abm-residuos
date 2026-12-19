@@ -29,6 +29,14 @@ params:
   meta_anual_kg: 12000
   retardo_dias: 7
   retardo_ticket_v: 3
+  routing_mode: heuristico
+  vrp_max_paradas: 8
+  vrp_jornada_min: 420
+  vrp_servicio_hogar_min: 6
+  vrp_servicio_batea_min: 12
+  vrp_velocidad_kmh: 22
+  vrp_max_hogares: 28
+  vrp_time_limit_ms: 80
 
 # Sitios ilustrativos DENTRO del polígono comunal. No son ubicaciones oficiales GIRO.
 # En este escenario el modelo los proyecta al punto interior de la manzana más cercana.
@@ -63,4 +71,5 @@ supuestos:
   - "Bateas, gestores y recicladores se ubican sobre manzanas; los sitios PL/PT/V ilustrativos se anclan a la manzana más cercana."
   - "Límite comunal de contexto: OpenStreetMap / Nominatim. Red vial: grafo drive OSM en data/penalolen_drive.graphml."
   - "Generación base, capacidades, meta REP y retardos siguen siendo supuestos de demo, no datos GIRO."
-  - "Una sola categoría de material agregada. El ruteo es camino más corto diario, no un tour VRP."
+  - "Una sola categoría de material agregada. El modo por defecto es heurístico (camino más corto diario)."
+  - "Modo optimizado (opcional): VRP diario OR-Tools con un vehículo por gestor, capacidad del camión, jornada/tope de paradas, tiempo de servicio y matriz de distancia/tiempo sobre la red OSM. Bateas bajo umbral no se visitan. Si la meta conciliada va atrasada respecto de la trayectoria lineal, se priorizan bateas más llenas y manzanas con más hogares. Paradas no servidas ruedan al día siguiente. Es un piloto, no un plan GIRO calibrado."
