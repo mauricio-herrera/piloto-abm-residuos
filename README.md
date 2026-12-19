@@ -1,5 +1,9 @@
 # Piloto ABM — Red de captación de residuos (GIRO / Ley REP)
 
+![Demo Streamlit del escenario Peñalolén](docs/piloto-penalolen.png)
+
+*Captura ilustrativa de Streamlit: escenario Peñalolén con mapa Folium, IDs de agentes y rutas de gestores sobre calles OSM.*
+
 Demo conceptual TRL~2 de simulación basada en agentes para la red municipal/territorial de captación de reciclables. El material entra por rutas de gestores, compras a recicladores y entrega voluntaria a bateas o puntos limpios; se acopia y pretrata; se despacha a valorizadoras. Solo los kilos conciliados (despacho R y ticket V) avanzan la meta REP, con retardo de información.
 
 No es el entregable FONDEF completo (L1–L8). Los números del escenario Peñalolén son supuestos documentados, no datos auditados de la plataforma GIRO.
@@ -82,6 +86,7 @@ El ruteo es un camino más corto diario sobre la red (`length` en metros), no un
 | `giro-red-captacion.nlogo` | Modelo NetLogo (abstracto) |
 | `requirements-abm.txt` | Dependencias pip |
 | `data/` | YAML, GeoJSON y GraphML de Peñalolén |
+| `docs/piloto-penalolen.png` | Captura ilustrativa de la demo en Peñalolén |
 | `piloto-abm-residuos.md` | Notas del piloto |
 | `plan-mejoras-tlr2.md` | Plan del sprint TRL~2 |
 | `LICENSE` | MIT |
