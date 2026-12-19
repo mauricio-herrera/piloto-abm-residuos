@@ -1,0 +1,66 @@
+# Escenario Peñalolén con manzanas censales (Censo 2024, INE)
+# Órdenes de magnitud e ilustrativos; NO son datos auditados de la plataforma GIRO.
+id: penalolen_manzanas
+nombre: Peñalolén (manzanas censales)
+comuna: Peñalolén
+region: Metropolitana de Santiago
+geojson: penalolen_limite.geojson
+manzanas: penalolen_manzanas.geojson
+graphml: penalolen_drive.graphml
+coord_mode: geo
+gestor_m_dia_collect: 1800
+gestor_m_dia_unload: 2500
+
+params:
+  seed: 7
+  horizonte_dias: 120
+  n_hogares: 100
+  n_gestores: 5
+  n_recicladores: 3
+  n_bateas: 6
+  n_valorizadoras: 2
+  umbral_retiro: 75
+  capacidad_batea: 200
+  capacidad_camion: 100
+  capacidad_pretratamiento: 150
+  # Tasa base kg/vivienda·día de la muestra ABM (no calibrada con GIRO)
+  generacion_hogar_dia: 0.6
+  fraccion_merma: 0.08
+  meta_anual_kg: 12000
+  retardo_dias: 7
+  retardo_ticket_v: 3
+
+# Sitios ilustrativos DENTRO del polígono comunal. No son ubicaciones oficiales GIRO.
+# En este escenario el modelo los proyecta al punto interior de la manzana más cercana.
+sitios:
+  punto_limpio:
+    id: PL1
+    lon: -70.545
+    lat: -33.485
+    nota: Ubicación ilustrativa (acopio comunal), anclada a manzana
+  pretratamiento:
+    id: PT1
+    lon: -70.520
+    lat: -33.480
+    nota: Ubicación ilustrativa (centro de pretratamiento), anclada a manzana
+  valorizadoras:
+    - id: V01
+      lon: -70.500
+      lat: -33.475
+      nota: Destino ilustrativo A, anclado a manzana
+    - id: V02
+      lon: -70.490
+      lat: -33.490
+      nota: Destino ilustrativo B, anclado a manzana
+
+supuestos:
+  - "Manzanas: cartografía y microdatos del Censo 2024 (INE), capa Manzanas del FeatureServer público Microdatos_Censo_2024, filtrada a CUT 13122 (Peñalolén)."
+  - "Campos usados: MANZENT, n_hog (hogares), n_per (personas), n_vp y n_vp_ocupada. Totales de la capa: 2355 manzanas, 74510 hogares, 232654 personas."
+  - "La geometría se compactó (5 decimales y simplificación ~3 m). Es referencial, sin validez geodésica."
+  - "n_hogares del ABM sigue siendo una muestra espacial, no las 74510 viviendas. Cada hogar se coloca dentro de una manzana sorteada con peso n_hog (si n_hog=0 se usa n_per)."
+  - "La generación de cada hogar de la muestra se escala por n_hog de su manzana relativo a la mediana de manzanas ocupadas. Así las manzanas más densas aportan más kg sin simular el padrón completo."
+  - "Si una manzana no tuviera n_hog ni n_per, la generación quedaría en la tasa base (no ocurre en esta capa de Peñalolén: hay manzanas con ceros, que no se sortean para hogares)."
+  - "Bateas, gestores y recicladores se ubican sobre manzanas; los sitios PL/PT/V ilustrativos se anclan a la manzana más cercana."
+  - "Límite comunal de contexto: OpenStreetMap / Nominatim. Red vial: grafo drive OSM en data/penalolen_drive.graphml."
+  - "Generación base, capacidades, meta REP y retardos siguen siendo supuestos de demo, no datos GIRO."
+  - "Una sola categoría de material agregada. El ruteo es camino más corto diario, no un tour VRP."

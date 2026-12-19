@@ -64,4 +64,4 @@ supuestos:
   - "Red vial: grafo drive OSM cacheado en data/penalolen_drive.graphml (sin GPS real)."
   - "Gestores recorren la red hacia hogares, bateas sobre umbral, punto limpio o pretratamiento."
   - "Una sola categoría de material agregada."
-  - "Manzanas censales quedan fuera de este sprint (backlog)."
+  - "Este escenario no usa manzanas; ver penalolen_manzanas para la capa censal."

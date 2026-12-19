@@ -10,6 +10,7 @@ Escenarios:
 
 - **abstracto** — rectángulo ilustrativo (piloto original).
 - **penalolen_demo** — comuna Peñalolén (RM) con polígono OSM, sitios ilustrativos, IDs de agentes, ruteo de gestores sobre la red vial OSM y supuestos documentados en YAML.
+- **penalolen_manzanas** — Peñalolén con hogares y captación sobre manzanas censales INE 2024; generación de la muestra escalada por `n_hog`.
 
 No es el entregable FONDEF completo (L1–L8).
 
@@ -41,7 +42,7 @@ streamlit run giro_abm_app.py
 
 Abre `http://localhost:8501`. Elige **Peñalolén (demo)**, revisa supuestos en la sidebar, ajusta sliders y pulsa **Correr**. Verás mapa Folium con IDs, **rutas de gestores sobre calles**, series Plotly, tabla de agentes y botones de descarga CSV/PNG.
 
-**Importante:** copia toda la carpeta `docs/` (incluye `data/`), no solo los `.py`. Sin `data/penalolen_demo.yaml` y `data/penalolen_limite.geojson` el menú sigue mostrando Peñalolén, pero la app avisa con error en español y no corre ese escenario. El grafo `data/penalolen_drive.graphml` permite ruteo sin descargar OSM; si falta, el piloto intenta bajarlo (requiere red y osmnx) o vuelve a línea recta.
+**Importante:** en este repo la carpeta `data/` queda junto a los `.py`. Sin `data/penalolen_demo.yaml` y `data/penalolen_limite.geojson` el menú sigue mostrando Peñalolén, pero la app avisa con error en español y no corre ese escenario. `penalolen_manzanas` requiere además `data/penalolen_manzanas.yaml` y `data/penalolen_manzanas.geojson`. El grafo `data/penalolen_drive.graphml` permite ruteo sin descargar OSM; si falta, el piloto intenta bajarlo (requiere red y osmnx) o vuelve a línea recta.
 
 ### Opción B — NetLogo
 
@@ -55,6 +56,7 @@ Abre `http://localhost:8501`. Elige **Peñalolén (demo)**, revisa supuestos en 
 cd /ruta/a/docs
 source .venv/bin/activate
 python3 giro_abm_piloto.py --scenario penalolen_demo --seed 7 --steps 120
+python3 giro_abm_piloto.py --scenario penalolen_manzanas --seed 7 --steps 120
 python3 giro_abm_piloto.py --scenario abstracto --seed 7 --steps 120 --out ./salida
 ```
 
@@ -73,7 +75,8 @@ Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`.
 - Una categoría de material; sin precios/contratos (L7).
 - Sin L1/L2/L3; retardos son reglas piloto.
 - Sitios PL/PT/V de Peñalolén son **ilustrativos**, no oficiales GIRO.
-- Sin manzanas censales; el ruteo es un camino más corto diario, no un tour VRP.
+- En `penalolen_manzanas` la muestra ABM no replica el padrón completo de hogares; la generación se escala con `n_hog` de cada manzana.
+- El ruteo es un camino más corto diario, no un tour VRP.
 - NetLogo no replica aún el escenario geo.
 
 ## Archivos
@@ -82,8 +85,10 @@ Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`.
 | --- | --- |
 | `giro_abm_app.py` | Streamlit (escenario, Folium, Plotly, export) |
 | `giro_abm_piloto.py` | Modelo + CLI + helpers |
-| `data/penalolen_demo.yaml` | Escenario + supuestos |
+| `data/penalolen_demo.yaml` | Escenario demo + supuestos |
+| `data/penalolen_manzanas.yaml` | Escenario con manzanas + supuestos |
 | `data/penalolen_limite.geojson` | Límite comunal OSM/Nominatim |
+| `data/penalolen_manzanas.geojson` | Manzanas Censo 2024 INE (compactas) |
 | `data/penalolen_drive.graphml` | Red vial drive OSM cacheada |
 | `requirements-abm.txt` | Dependencias pip |
 | `plan-mejoras-tlr2.md` | Plan del sprint |

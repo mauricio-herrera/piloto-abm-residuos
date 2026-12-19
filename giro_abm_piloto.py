@@ -5,6 +5,7 @@ Espejo ejecutable del modelo NetLogo + escenario Peñalolén (TRL~2).
 
 Uso:
   python3 giro_abm_piloto.py --scenario penalolen_demo --seed 7
+  python3 giro_abm_piloto.py --scenario penalolen_manzanas --seed 7
   python3 giro_abm_piloto.py --out /ruta/dir --steps 120
 """
 
@@ -65,6 +66,7 @@ class Params:
     scenario_id: str = "abstracto"
     coord_mode: str = "abstract"  # abstract | geo
     geojson_path: Optional[str] = None
+    manzanas_path: Optional[str] = None
     site_punto_limpio: Optional[Tuple[float, float]] = None  # (lon, lat) o (x, y)
     site_pretratamiento: Optional[Tuple[float, float]] = None
     site_valorizadoras: Optional[List[Tuple[float, float]]] = None
@@ -91,6 +93,10 @@ class Hogar:
     x: float
     y: float
     kg_pendiente: float = 0.0
+    manzana_id: str = ""
+    n_hog_manzana: int = 0
+    n_per_manzana: int = 0
+    gen_factor: float = 1.0
 
 
 @dataclass
@@ -157,7 +163,7 @@ class Valorizadora:
 
 
 # Escenarios conocidos de la UI/CLI (siempre listados; los datos pueden faltar).
-KNOWN_SCENARIOS = ("abstracto", "penalolen_demo")
+KNOWN_SCENARIOS = ("abstracto", "penalolen_demo", "penalolen_manzanas")
 
 
 def list_scenarios() -> List[str]:
@@ -166,14 +172,20 @@ def list_scenarios() -> List[str]:
 
 
 def scenario_required_relpaths(scenario_id: str) -> List[str]:
-    """Rutas relativas a `docs/` requeridas por el escenario."""
+    """Rutas relativas a la raíz del repo requeridas por el escenario."""
     if scenario_id == "penalolen_demo":
         return ["data/penalolen_demo.yaml", "data/penalolen_limite.geojson"]
+    if scenario_id == "penalolen_manzanas":
+        return [
+            "data/penalolen_manzanas.yaml",
+            "data/penalolen_limite.geojson",
+            "data/penalolen_manzanas.geojson",
+        ]
     return []
 
 
 def missing_scenario_files(scenario_id: str) -> List[str]:
-    """Relpaths bajo docs/ que faltan para poder cargar el escenario."""
+    """Relpaths bajo la raíz del repo que faltan para poder cargar el escenario."""
     missing: List[str] = []
     for rel in scenario_required_relpaths(scenario_id):
         if not (DOCS_DIR / rel).exists():
@@ -203,7 +215,7 @@ def load_scenario(scenario_id: str = "abstracto") -> Tuple[Params, Dict[str, Any
         raise FileNotFoundError(
             f"Faltan archivos del escenario '{scenario_id}'. "
             f"Copia la carpeta data/ junto a los .py. "
-            f"Rutas relativas necesarias (desde docs/): {rels}"
+            f"Rutas relativas necesarias: {rels}"
         )
 
     path = DATA_DIR / f"{scenario_id}.yaml"
@@ -222,6 +234,15 @@ def load_scenario(scenario_id: str = "abstracto") -> Tuple[Params, Dict[str, Any
                 f"Falta el GeoJSON del escenario '{scenario_id}': data/{gj}"
             )
         p.geojson_path = str(geo_path)
+
+    mz = raw.get("manzanas")
+    if mz:
+        mz_path = DATA_DIR / mz
+        if not mz_path.exists():
+            raise FileNotFoundError(
+                f"Falta el GeoJSON de manzanas del escenario '{scenario_id}': data/{mz}"
+            )
+        p.manzanas_path = str(mz_path)
 
     sitios = raw.get("sitios") or {}
     pl = sitios.get("punto_limpio") or {}
@@ -274,6 +295,44 @@ def load_commune_polygon(geojson_path: str):
     return shape(geom)
 
 
+def load_manzanas(geojson_path: str) -> List[Dict[str, Any]]:
+    """Carga manzanas censales compactas (geometría + n_hog / n_per)."""
+    if shape is None:
+        raise ImportError("shapely es requerido para el escenario de manzanas")
+    data = json.loads(Path(geojson_path).read_text(encoding="utf-8"))
+    features = data.get("features") or []
+    out: List[Dict[str, Any]] = []
+    for feat in features:
+        geom = feat.get("geometry")
+        if not geom:
+            continue
+        poly = shape(geom)
+        if poly.is_empty:
+            continue
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly.is_empty:
+            continue
+        props = feat.get("properties") or {}
+        n_hog = int(props.get("n_hog") or 0)
+        n_per = int(props.get("n_per") or 0)
+        out.append(
+            {
+                "id": str(props.get("manzent") or props.get("MANZENT") or ""),
+                "distrito": str(props.get("distrito") or ""),
+                "n_hog": n_hog,
+                "n_per": n_per,
+                "n_vp": int(props.get("n_vp") or 0),
+                "n_vp_ocupada": int(props.get("n_vp_ocupada") or 0),
+                "geom": poly,
+                "weight": float(n_hog if n_hog > 0 else n_per),
+            }
+        )
+    if not out:
+        raise ValueError(f"No hay manzanas válidas en {geojson_path}")
+    return out
+
+
 def sample_point_in_polygon(poly, rng: random.Random, max_tries: int = 500) -> Tuple[float, float]:
     minx, miny, maxx, maxy = poly.bounds
     for _ in range(max_tries):
@@ -281,9 +340,34 @@ def sample_point_in_polygon(poly, rng: random.Random, max_tries: int = 500) -> T
         y = rng.uniform(miny, maxy)
         if poly.contains(Point(x, y)):
             return x, y
-    # fallback: centroide
-    c = poly.centroid
+    # fallback: punto interior (mejor que el centroide en polígonos cóncavos)
+    try:
+        c = poly.representative_point()
+    except Exception:
+        c = poly.centroid
     return float(c.x), float(c.y)
+
+
+def _median(values: List[float]) -> float:
+    if not values:
+        return 1.0
+    s = sorted(values)
+    n = len(s)
+    mid = n // 2
+    if n % 2:
+        return float(s[mid])
+    return 0.5 * (float(s[mid - 1]) + float(s[mid]))
+
+
+def generation_factor_for_manzana(
+    n_hog: int, n_per: int, median_hog: float, median_per: float
+) -> float:
+    """Escala la tasa base según hogares (o personas) de la manzana."""
+    if n_hog > 0 and median_hog > 0:
+        return max(0.25, float(n_hog) / median_hog)
+    if n_per > 0 and median_per > 0:
+        return max(0.25, float(n_per) / median_per)
+    return 1.0
 
 
 def haversine_m(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
@@ -456,6 +540,24 @@ class GiroRedCaptacion:
         if p.coord_mode == "geo" and p.geojson_path:
             self.polygon = load_commune_polygon(p.geojson_path)
 
+        self.manzanas: List[Dict[str, Any]] = []
+        self.manzanas_ocupadas: List[Dict[str, Any]] = []
+        self.median_n_hog = 1.0
+        self.median_n_per = 1.0
+        self.manzanas_geojson: Optional[Dict[str, Any]] = None
+        if p.manzanas_path:
+            self.manzanas = load_manzanas(p.manzanas_path)
+            self.manzanas_ocupadas = [m for m in self.manzanas if m["weight"] > 0]
+            if not self.manzanas_ocupadas:
+                self.manzanas_ocupadas = list(self.manzanas)
+            hog_vals = [float(m["n_hog"]) for m in self.manzanas if m["n_hog"] > 0]
+            per_vals = [float(m["n_per"]) for m in self.manzanas if m["n_per"] > 0]
+            self.median_n_hog = _median(hog_vals) if hog_vals else 1.0
+            self.median_n_per = _median(per_vals) if per_vals else 1.0
+            self.manzanas_geojson = json.loads(
+                Path(p.manzanas_path).read_text(encoding="utf-8")
+            )
+
         self.router: Optional[RoadRouter] = None
         self.routing_status = "línea recta"
         if p.use_road_routing and p.coord_mode == "geo":
@@ -471,7 +573,50 @@ class GiroRedCaptacion:
                 if n is not None:
                     g.x, g.y = self.router.node_xy(n)
 
+    def _pick_manzana(self, weighted: bool = True) -> Optional[Dict[str, Any]]:
+        pool = self.manzanas_ocupadas if weighted else self.manzanas
+        if not pool:
+            return None
+        if not weighted:
+            return self.rng.choice(pool)
+        total = sum(m["weight"] for m in pool)
+        if total <= 0:
+            return self.rng.choice(pool)
+        pick = self.rng.random() * total
+        acc = 0.0
+        for m in pool:
+            acc += m["weight"]
+            if pick <= acc:
+                return m
+        return pool[-1]
+
+    def _xy_on_manzana(self, manzana: Dict[str, Any]) -> Tuple[float, float]:
+        return sample_point_in_polygon(manzana["geom"], self.rng)
+
+    def _snap_to_manzana(self, lon: float, lat: float) -> Tuple[float, float]:
+        """Ancla un sitio ilustrativo al interior de la manzana más cercana."""
+        if not self.manzanas:
+            return lon, lat
+        pt = Point(lon, lat)
+        best = None
+        best_d = float("inf")
+        for m in self.manzanas:
+            geom = m["geom"]
+            if geom.contains(pt) or geom.covers(pt):
+                return sample_point_in_polygon(geom, self.rng)
+            d = geom.distance(pt)
+            if d < best_d:
+                best_d = d
+                best = m
+        if best is None:
+            return lon, lat
+        return self._xy_on_manzana(best)
+
     def _rand_xy(self) -> Tuple[float, float]:
+        if self.manzanas:
+            mz = self._pick_manzana(weighted=True)
+            if mz is not None:
+                return self._xy_on_manzana(mz)
         if self.polygon is not None:
             return sample_point_in_polygon(self.polygon, self.rng)
         return (
@@ -485,8 +630,26 @@ class GiroRedCaptacion:
 
         self.hogares = []
         for i in range(p.n_hogares):
-            x, y = self._rand_xy()
-            self.hogares.append(Hogar(agent_id=f"H{i+1:03d}", x=x, y=y))
+            mz = self._pick_manzana(weighted=True) if self.manzanas else None
+            if mz is not None:
+                x, y = self._xy_on_manzana(mz)
+                factor = generation_factor_for_manzana(
+                    mz["n_hog"], mz["n_per"], self.median_n_hog, self.median_n_per
+                )
+                self.hogares.append(
+                    Hogar(
+                        agent_id=f"H{i+1:03d}",
+                        x=x,
+                        y=y,
+                        manzana_id=mz["id"],
+                        n_hog_manzana=mz["n_hog"],
+                        n_per_manzana=mz["n_per"],
+                        gen_factor=factor,
+                    )
+                )
+            else:
+                x, y = self._rand_xy()
+                self.hogares.append(Hogar(agent_id=f"H{i+1:03d}", x=x, y=y))
 
         self.gestores = []
         for i in range(p.n_gestores):
@@ -525,6 +688,8 @@ class GiroRedCaptacion:
             plx, ply = sample_point_in_polygon(self.polygon, r)
         else:
             plx, ply = 10.0, 26.0
+        if self.manzanas:
+            plx, ply = self._snap_to_manzana(plx, ply)
         self.punto_limpio = PuntoLimpio(agent_id="PL1", x=plx, y=ply)
 
         if p.site_pretratamiento:
@@ -533,6 +698,8 @@ class GiroRedCaptacion:
             ptx, pty = sample_point_in_polygon(self.polygon, r)
         else:
             ptx, pty = 20.0, 16.0
+        if self.manzanas:
+            ptx, pty = self._snap_to_manzana(ptx, pty)
         self.pretratamiento = Pretratamiento(
             agent_id="PT1",
             x=ptx,
@@ -551,6 +718,8 @@ class GiroRedCaptacion:
                 else:
                     coords.append((28.0, 8.0 + 8.0 * i))
         for i, (vx, vy) in enumerate(coords):
+            if self.manzanas:
+                vx, vy = self._snap_to_manzana(vx, vy)
             self.valorizadoras.append(
                 Valorizadora(agent_id=f"V{i+1:02d}", x=vx, y=vy)
             )
@@ -577,7 +746,7 @@ class GiroRedCaptacion:
     def _generar_residuos(self) -> None:
         g = self.p.generacion_hogar_dia
         for h in self.hogares:
-            h.kg_pendiente += g * (0.7 + self.rng.random() * 0.6)
+            h.kg_pendiente += g * h.gen_factor * (0.7 + self.rng.random() * 0.6)
 
     def _move_toward(self, agent, tx: float, ty: float, speed: float) -> None:
         dx, dy = tx - agent.x, ty - agent.y
@@ -898,8 +1067,21 @@ def agents_table(model: GiroRedCaptacion) -> List[Dict[str, Any]]:
         }
 
     for h in model.hogares:
+        detalle = ""
+        if h.manzana_id:
+            detalle = (
+                f"manzana {h.manzana_id} · {h.n_hog_manzana} hog · "
+                f"{h.n_per_manzana} pers · factor {h.gen_factor:.2f}"
+            )
         rows.append(
-            row(h.agent_id, "hogar", h.x, h.y, f"{h.kg_pendiente:.1f} kg pend.")
+            row(
+                h.agent_id,
+                "hogar",
+                h.x,
+                h.y,
+                f"{h.kg_pendiente:.1f} kg pend.",
+                detalle,
+            )
         )
     for g in model.gestores:
         rows.append(row(g.agent_id, "gestor", g.x, g.y, f"carga {g.carga_kg:.1f} kg"))
@@ -978,6 +1160,13 @@ def draw_world(model: GiroRedCaptacion, ax, show_hogares: bool = True) -> None:
             xs, ys = zip(*ring)
             ax.fill(xs, ys, color="#d8e8d0", alpha=0.5, zorder=0)
             ax.plot(xs, ys, color="#2f5d3a", linewidth=1.2, zorder=1)
+        if model.manzanas:
+            for mz in model.manzanas:
+                geom = mz["geom"]
+                parts = [geom] if geom.geom_type == "Polygon" else list(geom.geoms)
+                for part in parts:
+                    mx, my = zip(*part.exterior.coords)
+                    ax.plot(mx, my, color="#7a8f78", linewidth=0.35, alpha=0.55, zorder=1)
         minx, miny, maxx, maxy = model.polygon.bounds
         pad_x = (maxx - minx) * 0.05
         pad_y = (maxy - miny) * 0.05
@@ -1316,16 +1505,44 @@ def build_folium_map(model: GiroRedCaptacion, show_hogares: bool = True):
             tooltip=model.scenario_meta.get("nombre", "Comuna"),
         ).add_to(m)
 
+    if model.manzanas_geojson:
+        fg_mz = FeatureGroup(name="Manzanas censales", show=True)
+        folium.GeoJson(
+            model.manzanas_geojson,
+            name="Manzanas censales",
+            style_function=lambda _feat: {
+                "color": "#4d6358",
+                "weight": 1.05,
+                "fillColor": "#c5d5c0",
+                "fillOpacity": 0.07,
+                "opacity": 0.78,
+            },
+            highlight_function=lambda _feat: {
+                "weight": 1.6,
+                "color": "#2f5d3a",
+                "fillOpacity": 0.12,
+            },
+            tooltip=folium.GeoJsonTooltip(
+                fields=["manzent", "distrito", "n_hog", "n_per"],
+                aliases=["Manzana", "Distrito", "Hogares", "Personas"],
+                sticky=False,
+            ),
+        ).add_to(fg_mz)
+        fg_mz.add_to(m)
+
     if show_hogares:
         fg_h = FeatureGroup(name="Hogares (muestra)", show=True)
         for h in model.hogares:
+            extra = ""
+            if h.manzana_id:
+                extra = f" · manzana {h.manzana_id} ({h.n_hog_manzana} hog)"
             folium.CircleMarker(
                 location=[h.y, h.x],
                 radius=2,
                 color="#8B6914",
                 fill=True,
                 fill_opacity=0.6,
-                tooltip=f"{h.agent_id}: {h.kg_pendiente:.1f} kg",
+                tooltip=f"{h.agent_id}: {h.kg_pendiente:.1f} kg{extra}",
             ).add_to(fg_h)
         fg_h.add_to(m)
 
@@ -1520,6 +1737,9 @@ def summary_dict(model: GiroRedCaptacion) -> dict:
         ),
         "meta_kg": model.p.meta_anual_kg,
         "ruteo": model.routing_status,
+        "n_manzanas": len(model.manzanas),
+        "hogares_censo_manzanas": sum(m["n_hog"] for m in model.manzanas),
+        "personas_censo_manzanas": sum(m["n_per"] for m in model.manzanas),
     }
 
 
@@ -1578,7 +1798,7 @@ def main() -> None:
         "--scenario",
         type=str,
         default="abstracto",
-        help="abstracto | penalolen_demo",
+        help="abstracto | penalolen_demo | penalolen_manzanas",
     )
     args = ap.parse_args()
 

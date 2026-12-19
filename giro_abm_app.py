@@ -40,7 +40,13 @@ st.caption(
     "Los números del escenario Peñalolén son supuestos documentados, no datos auditados GIRO."
 )
 
-scenarios = list_scenarios()  # siempre: abstracto + penalolen_demo
+SCENARIO_LABELS = {
+    "abstracto": "Abstracto",
+    "penalolen_demo": "Peñalolén (demo)",
+    "penalolen_manzanas": "Peñalolén (manzanas censales)",
+}
+
+scenarios = list_scenarios()  # abstracto + penalolen_demo + penalolen_manzanas
 default_ix = scenarios.index("penalolen_demo") if "penalolen_demo" in scenarios else 0
 
 with st.sidebar:
@@ -49,23 +55,24 @@ with st.sidebar:
         "Escenario",
         scenarios,
         index=default_ix,
-        format_func=lambda s: "Peñalolén (demo)" if s == "penalolen_demo" else "Abstracto",
+        format_func=lambda s: SCENARIO_LABELS.get(s, s),
     )
 
     missing_files = missing_scenario_files(scenario_id)
     scenario_ready = not missing_files
+    geo_scenario = scenario_id in ("penalolen_demo", "penalolen_manzanas")
     if missing_files:
         st.error(
             "Faltan archivos del escenario **Peñalolén**. "
             "Copia también la carpeta `data/` junto a los `.py` (no solo los scripts). "
-            "Rutas relativas necesarias desde `docs/`:\n\n"
+            "Rutas relativas necesarias:\n\n"
             + "\n".join(f"- `{rel}`" for rel in missing_files)
         )
         # Sliders usables aunque falte data: defaults del Params, sin cargar YAML.
         base_params = Params(scenario_id=scenario_id)
         scenario_meta = {
             "id": scenario_id,
-            "nombre": "Peñalolén (demo)" if scenario_id == "penalolen_demo" else scenario_id,
+            "nombre": SCENARIO_LABELS.get(scenario_id, scenario_id),
             "supuestos": [
                 "No se pudieron cargar los supuestos: faltan archivos en data/.",
             ],
@@ -74,7 +81,7 @@ with st.sidebar:
     else:
         base_params, scenario_meta = load_scenario(scenario_id)
 
-    with st.expander("Supuestos del escenario", expanded=(scenario_id == "penalolen_demo")):
+    with st.expander("Supuestos del escenario", expanded=geo_scenario):
         for line in scenario_meta.get("supuestos") or []:
             st.markdown(f"- {line}")
         if scenario_meta.get("comuna"):
@@ -148,8 +155,8 @@ with st.sidebar:
             4,
             int(base_params.n_valorizadoras),
             1,
-            disabled=(scenario_id == "penalolen_demo"),
-            help="En Peñalolén demo las valorizadoras vienen fijas del YAML.",
+            disabled=geo_scenario,
+            help="En los escenarios Peñalolén las valorizadoras vienen fijas del YAML.",
         )
         show_hogares = st.checkbox("Mostrar hogares en el mapa", value=True)
 
@@ -165,7 +172,7 @@ if correr:
     if not scenario_ready:
         st.error(
             "No se puede correr **Peñalolén** hasta copiar los archivos de `data/`. "
-            "Rutas relativas desde `docs/`:\n\n"
+            "Rutas relativas:\n\n"
             + "\n".join(f"- `{rel}`" for rel in missing_files)
         )
     else:
@@ -182,7 +189,7 @@ if correr:
         params.n_hogares = int(n_hogares)
         params.n_gestores = int(n_gestores)
         params.n_bateas = int(n_bateas)
-        if scenario_id != "penalolen_demo":
+        if scenario_id not in ("penalolen_demo", "penalolen_manzanas"):
             params.n_valorizadoras = int(n_valorizadoras)
 
         with st.spinner("Simulando…"):
@@ -232,12 +239,18 @@ with tab_folium:
 
             fmap = build_folium_map(model, show_hogares=show_h)
             st_folium(fmap, width=None, height=520, returned_objects=[])
-            st.caption(
+            caption = (
                 "Leyenda: hogares marrón · gestores G## (rojo) · recicladores R## · "
                 "bateas B## · PL1 · PT1 · valorizadoras V##. "
                 "Se destacan 2–3 rutas de ejemplo (colores distintos, inicio/fin). "
                 "El resto de rutas va en gris tenue. Sitios ilustrativos."
             )
+            if model.p.scenario_id == "penalolen_manzanas":
+                caption += (
+                    " Las manzanas censales INE se dibujan con contorno claro; "
+                    "al pasar el cursor se ven hogares y personas del Censo 2024."
+                )
+            st.caption(caption)
         except Exception as exc:
             st.warning(f"No se pudo renderizar Folium ({exc}). Usando mapa esquemático.")
             fig_map = make_map_figure(model, figsize=(9, 7), show_hogares=show_h)
