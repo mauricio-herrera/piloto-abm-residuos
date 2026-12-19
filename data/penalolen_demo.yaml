@@ -1,0 +1,67 @@
+# Escenario demo TRL~2 — Peñalolén (RM, Santiago)
+# Órdenes de magnitud e ilustrativos; NO son datos auditados de la plataforma GIRO.
+id: penalolen_demo
+nombre: Peñalolén (demo)
+comuna: Peñalolén
+region: Metropolitana de Santiago
+geojson: penalolen_limite.geojson
+graphml: penalolen_drive.graphml
+coord_mode: geo
+gestor_m_dia_collect: 1800
+gestor_m_dia_unload: 2500
+
+params:
+  seed: 7
+  horizonte_dias: 120
+  n_hogares: 100
+  n_gestores: 5
+  n_recicladores: 3
+  n_bateas: 6
+  n_valorizadoras: 2
+  umbral_retiro: 75
+  # Capacidad tipo contenedor municipal / batea móvil (ilustrativo)
+  capacidad_batea: 200
+  capacidad_camion: 100
+  # Capacidad de patio/línea de un centro pequeño (ilustrativo, kg/día)
+  capacidad_pretratamiento: 150
+  # ~0.5–1.0 kg reciclables/vivienda·día como supuesto de demo (no calibrado)
+  generacion_hogar_dia: 0.6
+  fraccion_merma: 0.08
+  # Meta anual ilustrativa de una categoría REP para el piloto (kg)
+  meta_anual_kg: 12000
+  retardo_dias: 7
+  retardo_ticket_v: 3
+
+# Sitios con coordenadas WGS84 ilustrativas DENTRO del polígono comunal.
+# No representan ubicaciones oficiales de GIRO.
+sitios:
+  punto_limpio:
+    id: PL1
+    lon: -70.545
+    lat: -33.485
+    nota: Ubicación ilustrativa (acopio comunal)
+  pretratamiento:
+    id: PT1
+    lon: -70.520
+    lat: -33.480
+    nota: Ubicación ilustrativa (centro de pretratamiento)
+  valorizadoras:
+    - id: V01
+      lon: -70.500
+      lat: -33.475
+      nota: Destino ilustrativo A (dentro de comuna para la demo)
+    - id: V02
+      lon: -70.490
+      lat: -33.490
+      nota: Destino ilustrativo B (dentro de comuna para la demo)
+
+supuestos:
+  - "Límite comunal: OpenStreetMap vía Nominatim (relación Peñalolén)."
+  - "N° de hogares en el ABM es una muestra espacial, no el censo completo (~viviendas reales >> n_hogares)."
+  - "Generación kg/vivienda·día y meta REP son supuestos de demo; sustituir si hay totales anonimizados GIRO."
+  - "Coordenadas de PL/PT/V son ilustrativas, no oficiales."
+  - "Retardos ticket V y conciliación son reglas piloto (días), no triángulos de desarrollo L2."
+  - "Red vial: grafo drive OSM cacheado en data/penalolen_drive.graphml (sin GPS real)."
+  - "Gestores recorren la red hacia hogares, bateas sobre umbral, punto limpio o pretratamiento."
+  - "Una sola categoría de material agregada."
+  - "Manzanas censales quedan fuera de este sprint (backlog)."
