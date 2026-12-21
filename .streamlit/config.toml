@@ -1,0 +1,12 @@
+# Arranque headless en Streamlit Community Cloud y en servidores sin pantalla.
+# Community Cloud sobrescribe algunas claves de [server] y [client];
+# headless sigue ayudando fuera de esa plataforma.
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

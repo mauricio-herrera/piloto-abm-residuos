@@ -1,0 +1,16 @@
+# Dependencias del piloto ABM GIRO (CLI + Streamlit TRL~2).
+# Streamlit Community Cloud busca este archivo en la raíz del repo.
+# Mismas dependencias que requirements-abm.txt, con topes para que pip/uv
+# resuelvan ruedas instalables en Python 3.12 (default de Community Cloud).
+streamlit>=1.28,<2
+matplotlib>=3.7,<4
+numpy>=1.24,<3
+pandas>=2.0,<3
+plotly>=5.18,<7
+pyyaml>=6.0,<7
+shapely>=2.0,<3
+folium>=0.15,<1
+streamlit-folium>=0.18,<1
+networkx>=3.0,<4
+osmnx>=1.9,<3
+ortools>=9.9,<10

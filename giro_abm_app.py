@@ -9,7 +9,12 @@ Escenarios, mapa Folium Peñalolén, IDs, series Plotly y export CSV/PNG.
 from __future__ import annotations
 
 import io
+import os
+from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
@@ -45,6 +50,28 @@ SCENARIO_LABELS = {
     "penalolen_demo": "Peñalolén (demo)",
     "penalolen_manzanas": "Peñalolén (manzanas censales)",
 }
+
+# UI pública (Community Cloud): pocas réplicas. El CLI local no lee estos topes.
+N_UI_NUBE = 8
+N_UI_NUBE_MAX = 20
+
+
+def _en_community_cloud() -> bool:
+    """True en Streamlit Community Cloud; False en la máquina local.
+
+    Cloud monta el repo en /mount/src. STREAMLIT_SHARING_MODE cubre runtimes
+    antiguos. GIRO_ABM_CLOUD=1 fuerza el modo público para pruebas locales.
+    """
+    flag = (os.environ.get("GIRO_ABM_CLOUD") or "").strip().lower()
+    if flag in {"1", "true", "yes"}:
+        return True
+    if os.environ.get("STREAMLIT_SHARING_MODE"):
+        return True
+    try:
+        cwd = str(Path.cwd().resolve())
+    except OSError:
+        cwd = ""
+    return cwd.startswith("/mount/src") or Path("/mount/src").is_dir()
 
 scenarios = list_scenarios()  # abstracto + penalolen_demo + penalolen_manzanas
 default_ix = scenarios.index("penalolen_demo") if "penalolen_demo" in scenarios else 0
@@ -213,18 +240,37 @@ with st.sidebar:
     if modelo == "v3":
         from giro_abm_v3 import ALPHA_DEFAULT, N_FORMULACION, n_default_para
 
+        en_nube = _en_community_cloud()
         st.header("Comparación v3")
-        v3_n = st.number_input(
-            "Réplicas N",
-            min_value=1,
-            max_value=N_FORMULACION,
-            value=int(n_default_para(scenario_id)),
-            step=1,
-            help=(
+        if en_nube:
+            n_ui_default = N_UI_NUBE
+            n_ui_max = N_UI_NUBE_MAX
+            st.warning(
+                "En esta demo pública v3 parte con pocas réplicas "
+                f"(N={N_UI_NUBE}, tope {N_UI_NUBE_MAX}) para no saturar la nube. "
+                "El lote grande (N=40 en escenarios geo, N=200 en abstracto, "
+                "o `--replicas 200`) es para la máquina local."
+            )
+            n_help = (
+                f"En la nube el default es {N_UI_NUBE} y el máximo {N_UI_NUBE_MAX}. "
+                "El lote grande se corre en local con el CLI o con Streamlit en tu máquina."
+            )
+        else:
+            n_ui_default = int(n_default_para(scenario_id))
+            n_ui_max = N_FORMULACION
+            n_help = (
                 f"N por defecto es menor que {N_FORMULACION} en escenarios geo, "
                 f"porque {N_FORMULACION} réplicas de manzanas no caben en un tiempo "
                 f"razonable. {N_FORMULACION} queda disponible."
-            ),
+            )
+        v3_n = st.number_input(
+            "Réplicas N",
+            min_value=1,
+            max_value=n_ui_max,
+            value=n_ui_default,
+            step=1,
+            key=f"v3_n_{scenario_id}_{'nube' if en_nube else 'local'}",
+            help=n_help,
         )
         v3_alpha = st.number_input(
             "Nivel α de VaR y CVaR",
@@ -391,14 +437,17 @@ if correr:
         if modelo == "v3":
             from giro_abm_v3 import comparar_politicas
 
+            n_run = int(v3_n or 1)
+            if _en_community_cloud():
+                n_run = max(1, min(n_run, N_UI_NUBE_MAX))
             spin_v3 = (
-                f"Comparando {int(v3_n)} réplicas por política "
+                f"Comparando {n_run} réplicas por política "
                 f"(α={float(v3_alpha):.2f})…"
             )
             with st.spinner(spin_v3):
                 resultado_v3 = comparar_politicas(
                     scenario_id,
-                    n=int(v3_n or 1),
+                    n=n_run,
                     alpha=float(v3_alpha),
                     seed0=int(seed),
                     steps=int(horizonte),

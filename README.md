@@ -41,6 +41,8 @@ pip install -U pip
 pip install -r requirements-abm.txt
 ```
 
+`requirements.txt` en la raíz tiene las mismas dependencias; Streamlit Community Cloud lo lee desde ahí. En local puedes usar cualquiera de los dos archivos.
+
 La carpeta `data/` debe quedar junto a los `.py`. Sin `data/penalolen_demo.yaml` y `data/penalolen_limite.geojson` el escenario Peñalolén demo no corre. El escenario de manzanas requiere además `data/penalolen_manzanas.yaml` y `data/penalolen_manzanas.geojson`.
 
 ## Streamlit
@@ -50,7 +52,18 @@ source .venv/bin/activate
 streamlit run giro_abm_app.py
 ```
 
-Abre `http://localhost:8501`. Deja el modelo en **v1** (default), elige **v2** o elige **v3**. Elige el escenario, revisa los supuestos en la barra lateral, ajusta los controles y pulsa **Correr**. En Peñalolén verás el mapa Folium con IDs, rutas de gestores sobre calles, series Plotly, tabla de agentes y descargas CSV/PNG. En **Peñalolén (manzanas censales)** el mapa suma el contorno tenue de las manzanas INE. En ese escenario aparece el selector **Modo de ruteo**: *Heurístico* (el comportamiento anterior) u *Optimizado (OR-Tools VRP)*. En v2, manzanas muestra además cobertura de la muestra, series por materialidad y el interruptor de IRA nueva. En v3, **Correr** lanza la comparación de réplicas y muestra la tabla de media, VaR y CVaR.
+Abre `http://localhost:8501`. Deja el modelo en **v1** (default), elige **v2** o elige **v3**. Elige el escenario, revisa los supuestos en la barra lateral, ajusta los controles y pulsa **Correr**. En Peñalolén verás el mapa Folium con IDs, rutas de gestores sobre calles, series Plotly, tabla de agentes y descargas CSV/PNG. En **Peñalolén (manzanas censales)** el mapa suma el contorno tenue de las manzanas INE. En ese escenario aparece el selector **Modo de ruteo**: *Heurístico* (el comportamiento anterior) u *Optimizado (OR-Tools VRP)*. En v2, manzanas muestra además cobertura de la muestra, series por materialidad y el interruptor de IRA nueva. En v3, **Correr** lanza la comparación de réplicas y muestra la tabla de media, VaR y CVaR. En Streamlit local, v3 usa el N de siempre (40 en geo, 200 en abstracto). En la demo pública de Community Cloud, v3 parte con pocas réplicas y avisa que el lote grande es para la máquina local. El default del CLI no cambia.
+
+## Despliegue gratuito
+
+1. Entra a https://share.streamlit.io e inicia sesión.
+2. Conecta GitHub.
+3. Elige el repo `mauricio-herrera/piloto-abm-residuos`.
+4. Rama `main`.
+5. Archivo `giro_abm_app.py`.
+6. Pulsa **Deploy**.
+
+Community Cloud instala `requirements.txt` desde la raíz y lee `.streamlit/config.toml`. La URL pública la asigna la plataforma al terminar el deploy.
 
 ## CLI
 
@@ -184,7 +197,9 @@ La tabla de la corrida documentada está en [`docs/comparacion-v3.md`](docs/comp
 | `giro_abm_v3.py` | Comparación de réplicas, VaR y CVaR |
 | `data/modelo_v2.yaml` | Supuestos ilustrativos de v2 |
 | `giro-red-captacion.nlogo` | Modelo NetLogo (abstracto) |
-| `requirements-abm.txt` | Dependencias pip |
+| `requirements-abm.txt` | Dependencias pip (instalación local) |
+| `requirements.txt` | Las mismas dependencias; lo lee Streamlit Community Cloud |
+| `.streamlit/config.toml` | Arranque headless de Streamlit |
 | `data/` | YAML, GeoJSON comunal, manzanas censales y GraphML de Peñalolén |
 | `docs/piloto-penalolen.png` | Captura ilustrativa de la demo en Peñalolén |
 | `docs/piloto-penalolen-manzanas.png` | Captura del mapa Folium con manzanas censales |

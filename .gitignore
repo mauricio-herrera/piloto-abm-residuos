@@ -9,5 +9,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Streamlit
-.streamlit/
+# Streamlit (se versiona config.toml; no secretos)
+.streamlit/secrets.toml
+.streamlit/credentials.toml
+
