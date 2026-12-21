@@ -50,6 +50,20 @@ scenarios = list_scenarios()  # abstracto + penalolen_demo + penalolen_manzanas
 default_ix = scenarios.index("penalolen_demo") if "penalolen_demo" in scenarios else 0
 
 with st.sidebar:
+    st.header("Modelo")
+    modelo = st.radio(
+        "Versión del modelo",
+        options=["v1", "v2"],
+        index=0,
+        horizontal=True,
+        help="v1 es el piloto ya demostrado. v2 suma materialidades y categorías con supuestos ilustrativos.",
+    )
+    if modelo == "v2":
+        st.caption(
+            "v2 usa supuestos ilustrativos de data/modelo_v2.yaml. "
+            "No son datos GIRO ni cifras del DS 12/2020. No declara cumplimiento legal."
+        )
+
     st.header("Escenario")
     scenario_id = st.selectbox(
         "Escenario",
@@ -181,8 +195,121 @@ with st.sidebar:
             st.caption(
                 "Paradas: bateas sobre umbral y una muestra de hogares. "
                 "Cada gestor es un vehículo con capacidad y tope de paradas/jornada; "
-                "deposita en PL1 o PT1. Lo no servido pasa al día siguiente."
+                "deposita en PL1 o PT1. Lo no servido pasa al día siguiente. "
+                "Sigue minimizando distancia."
             )
+
+    v2_ui = {}
+    if modelo == "v2":
+        from giro_abm_v2 import load_modelo_v2
+
+        try:
+            v2_defaults = load_modelo_v2()
+        except FileNotFoundError as exc:
+            st.error(str(exc))
+            v2_defaults = {"materialidades": [], "supuestos": []}
+        st.header("Supuestos v2 (ilustrativos)")
+        st.caption("Ninguno de estos números es un dato GIRO ni una cifra del DS 12/2020.")
+        mats_ui = []
+        for mat in v2_defaults.get("materialidades") or []:
+            mid = str(mat.get("id"))
+            with st.expander(f"Materialidad {mid}", expanded=False):
+                gen = st.slider(
+                    f"Fracción de generación {mid}",
+                    0.05,
+                    0.80,
+                    float(mat.get("fraccion_generacion") or 0.3),
+                    0.05,
+                    key=f"v2_gen_{mid}",
+                )
+                mer = st.slider(
+                    f"Merma pretratamiento {mid}",
+                    0.0,
+                    0.30,
+                    float(mat.get("fraccion_merma") or 0.08),
+                    0.01,
+                    key=f"v2_mer_{mid}",
+                )
+                rec = st.slider(
+                    f"Rechazo valorizadora {mid}",
+                    0.0,
+                    0.30,
+                    float(mat.get("fraccion_rechazo") or 0.05),
+                    0.01,
+                    key=f"v2_rec_{mid}",
+                )
+                meta_m = st.slider(
+                    f"Meta ilustrativa {mid} (kg)",
+                    500,
+                    20000,
+                    int(mat.get("meta_kg") or 3000),
+                    100,
+                    key=f"v2_meta_{mid}",
+                    help="Meta ilustrativa en kg. No es una meta legal.",
+                )
+                mats_ui.append(
+                    {
+                        **mat,
+                        "fraccion_generacion": gen,
+                        "fraccion_merma": mer,
+                        "fraccion_rechazo": rec,
+                        "meta_kg": meta_m,
+                    }
+                )
+        no_dom = st.number_input(
+            "Flujo no domiciliario supuesto (kg/día)",
+            min_value=0.0,
+            max_value=200.0,
+            value=float(
+                ((v2_defaults.get("categorias") or {}).get("no_domiciliaria") or {}).get(
+                    "flujo_kg_dia"
+                )
+                or 0.0
+            ),
+            step=1.0,
+            help="0 deja la categoría no domiciliaria en cero. Un valor mayor es un flujo supuesto. Sin HORECA, comercio ni industria.",
+        )
+        cap_val = st.slider(
+            "Tope ilustrativo valorizadora (kg/día)",
+            20,
+            300,
+            int((v2_defaults.get("valorizadora") or {}).get("capacidad_kg_dia") or 90),
+            5,
+        )
+        freq = 1
+        ira_on = False
+        ira_part = 0.0
+        if scenario_id == "penalolen_manzanas":
+            freq = st.slider(
+                "Frecuencia de recolección (días)",
+                1,
+                14,
+                int(v2_defaults.get("frecuencia_recoleccion_dias") or 1),
+                1,
+                help="Cada cuántos días sale el gestor. No cambia la conducta de los hogares.",
+            )
+            ira_on = st.checkbox(
+                "Escenario IRA nueva (PL2 ilustrativa)",
+                value=bool((v2_defaults.get("ira_nueva") or {}).get("activa")),
+            )
+            ira_part = st.slider(
+                "Participación extra IRA nueva (supuesto)",
+                0.0,
+                0.30,
+                float((v2_defaults.get("ira_nueva") or {}).get("participacion_extra") or 0.0),
+                0.01,
+                help="0 mantiene la entrega actual. Cualquier valor es un supuesto, no una tasa observada.",
+            )
+            st.caption("Punto verde apagado. Canales: puerta a puerta, IRA/punto limpio, reciclador.")
+        v2_ui = {
+            "materialidades": mats_ui,
+            "flujo_no_domiciliario": no_dom,
+            "capacidad_valorizadora": cap_val,
+            "frecuencia": freq,
+            "ira_nueva": ira_on,
+            "participacion_extra": ira_part,
+            "raw": v2_defaults,
+        }
 
     correr = st.button("Correr", type="primary", use_container_width=True)
 
@@ -218,6 +345,30 @@ if correr:
         params.routing_mode = (
             ruteo_mode if scenario_id == "penalolen_manzanas" else "heuristico"
         )
+        params.modelo = modelo
+        if modelo == "v2":
+            from giro_abm_v2 import preparar_params_v2
+
+            preparar_params_v2(params)
+            cfg = params.v2 or {}
+            if v2_ui.get("materialidades"):
+                cfg["materialidades"] = v2_ui["materialidades"]
+            cfg.setdefault("categorias", {}).setdefault("no_domiciliaria", {})[
+                "flujo_kg_dia"
+            ] = float(v2_ui.get("flujo_no_domiciliario") or 0.0)
+            cfg.setdefault("valorizadora", {})["capacidad_kg_dia"] = float(
+                v2_ui.get("capacidad_valorizadora") or 90
+            )
+            cfg["frecuencia_recoleccion_dias"] = int(v2_ui.get("frecuencia") or 1)
+            cfg.setdefault("ira_nueva", {})["activa"] = bool(v2_ui.get("ira_nueva"))
+            cfg["ira_nueva"]["participacion_extra"] = float(
+                v2_ui.get("participacion_extra") or 0.0
+            )
+            cfg.setdefault("canales", {})["punto_verde"] = False
+            params.v2 = cfg
+            params.meta_anual_kg = sum(
+                float(m.get("meta_kg") or 0.0) for m in cfg.get("materialidades") or []
+            ) or params.meta_anual_kg
 
         spin = (
             "Simulando rutas OR-Tools…"
@@ -253,10 +404,39 @@ c6.metric("Brecha meta", f"{resumen.get('brecha_meta_kg', 0):.0f} kg")
 
 st.markdown(
     f"**Escenario:** {scenario_meta.get('nombre', model.p.scenario_id)} · "
+    f"modelo={getattr(model.p, 'modelo', 'v1')} · "
     f"días={resumen['días']} · meta={resumen['meta_kg']:.0f} kg · "
     f"ruteo: {resumen.get('ruteo', model.routing_status)} · "
     f"modo: {resumen.get('modo_ruteo', model.p.routing_mode)}"
 )
+if getattr(model.p, "modelo", "v1") == "v2":
+    st.caption(
+        "v2: kg conciliados por materialidad frente a metas ilustrativas. "
+        "No declara cumplimiento legal. Los supuestos no son datos GIRO ni cifras del DS 12/2020."
+    )
+    if "cobertura_muestra" in resumen:
+        st.metric(
+            "Cobertura de la muestra",
+            f"{100.0 * float(resumen['cobertura_muestra']):.1f}%",
+            help="Hogares de la muestra con al menos un servicio o una entrega en el horizonte. No es cobertura del padrón.",
+        )
+    cols_m = st.columns(3)
+    for i, mid in enumerate(("A", "B", "C")):
+        if f"conciliados_{mid}" in resumen:
+            conc_m = float(resumen[f"conciliados_{mid}"])
+            meta_m = float(resumen.get(f"meta_{mid}_kg", 0) or 0)
+            cols_m[i].metric(
+                f"Materialidad {mid}",
+                f"{conc_m:.0f} / {meta_m:.0f} kg",
+            )
+    if resumen.get("ira_contrafactual"):
+        cf = resumen["ira_contrafactual"]
+        st.info(
+            f"IRA nueva, misma semilla {cf.get('misma_semilla')}: "
+            f"captación del sitio nuevo {cf.get('kg_captacion_sitio_nuevo')} kg. "
+            f"Cambio en otros canales: {cf.get('cambio_otros_canales_kg')}. "
+            "La participación sigue siendo un supuesto."
+        )
 if model.p.routing_mode == "optimizado" and model.last_vrp:
     st.caption(
         f"Último día VRP ({model.last_vrp.get('solver')}): "
@@ -315,6 +495,50 @@ st.subheader("Series de flujo y meta")
 fig1, fig2 = make_plotly_figures(model)
 st.plotly_chart(fig1, use_container_width=True)
 st.plotly_chart(fig2, use_container_width=True)
+if getattr(model.p, "modelo", "v1") == "v2":
+    import plotly.graph_objects as go
+
+    fig_v2 = go.Figure()
+    t_v2 = model.hist["t"]
+    for mid, color in (("A", "#1f77b4"), ("B", "#ff7f0e"), ("C", "#2ca02c")):
+        key = f"conciliados_{mid}"
+        if model.hist.get(key):
+            fig_v2.add_trace(
+                go.Scatter(x=t_v2, y=model.hist[key], name=f"Conciliado {mid}", line=dict(color=color))
+            )
+            meta_key = f"meta_{mid}"
+            if model.hist.get(meta_key):
+                fig_v2.add_trace(
+                    go.Scatter(
+                        x=t_v2,
+                        y=model.hist[meta_key],
+                        name=f"Meta ilustrativa {mid}",
+                        line=dict(color=color, dash="dash"),
+                    )
+                )
+    if model.hist.get("cobertura_muestra") and model.p.scenario_id == "penalolen_manzanas":
+        fig_v2.add_trace(
+            go.Scatter(
+                x=t_v2,
+                y=[100.0 * v for v in model.hist["cobertura_muestra"]],
+                name="Cobertura de la muestra %",
+                yaxis="y2",
+                line=dict(color="#7f8c8d"),
+            )
+        )
+        fig_v2.update_layout(yaxis2=dict(overlaying="y", side="right", title="cobertura %"))
+    fig_v2.update_layout(
+        title="v2: kg conciliados por materialidad frente a meta ilustrativa",
+        xaxis_title="día",
+        yaxis_title="kg conciliados",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02),
+        margin=dict(l=40, r=40, t=60, b=40),
+        height=380,
+    )
+    st.plotly_chart(fig_v2, use_container_width=True)
+    st.caption(
+        "Las metas por materialidad son ilustrativas. Esta vista no declara cumplimiento legal."
+    )
 
 # ---- Tabla agentes ----
 st.subheader("Agentes (identificadores)")

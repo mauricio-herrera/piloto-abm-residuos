@@ -90,6 +90,9 @@ class Params:
     vrp_velocidad_kmh: float = 22.0
     vrp_max_hogares: int = 28
     vrp_time_limit_ms: int = 80
+    # Interruptor de modelo. v1 es el default y no lee parámetros de v2.
+    modelo: str = "v1"
+    v2: Optional[Dict[str, Any]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -1110,20 +1113,24 @@ class GiroRedCaptacion:
                     obj.kg_pendiente -= toma
                     g.carga_kg += toma
                     self.kg_recolectados += toma
+                    self._v2_after_pickup_hogar(g, obj, toma)
 
             if g.carga_kg >= p.capacidad_camion * 0.6:
                 if self.rng.random() < 0.5:
-                    dest_x, dest_y = self.punto_limpio.x, self.punto_limpio.y
+                    pl_dest = self._v2_punto_descarga(g)
+                    dest_x, dest_y = pl_dest.x, pl_dest.y
                     dest = "pl"
                 else:
+                    pl_dest = self.punto_limpio
                     dest_x, dest_y = self.pretratamiento.x, self.pretratamiento.y
                     dest = "pt"
                 self._move_toward(g, dest_x, dest_y, p.move_speed_unload)
                 if math.hypot(dest_x - g.x, dest_y - g.y) < p.proximity_unload:
                     if dest == "pl":
-                        self.punto_limpio.stock_kg += g.carga_kg
+                        pl_dest.stock_kg += g.carga_kg
                     else:
                         self.pretratamiento.stock_patio_kg += g.carga_kg
+                    self._v2_after_unload(g, dest)
                     g.carga_kg = 0.0
 
     def _gestores_recolectan_red(self) -> None:
@@ -1135,10 +1142,12 @@ class GiroRedCaptacion:
 
             if g.carga_kg >= p.capacidad_camion * 0.6:
                 if self.rng.random() < 0.5:
-                    dest_x, dest_y = self.punto_limpio.x, self.punto_limpio.y
+                    pl_dest = self._v2_punto_descarga(g)
+                    dest_x, dest_y = pl_dest.x, pl_dest.y
                     dest = "pl"
-                    dest_id, dest_label = self.punto_limpio.agent_id, "punto limpio"
+                    dest_id, dest_label = pl_dest.agent_id, "punto limpio"
                 else:
+                    pl_dest = self.punto_limpio
                     dest_x, dest_y = self.pretratamiento.x, self.pretratamiento.y
                     dest = "pt"
                     dest_id, dest_label = self.pretratamiento.agent_id, "pretratamiento"
@@ -1153,9 +1162,10 @@ class GiroRedCaptacion:
                 )
                 if self._near(g, dest_x, dest_y, p.proximity_unload):
                     if dest == "pl":
-                        self.punto_limpio.stock_kg += g.carga_kg
+                        pl_dest.stock_kg += g.carga_kg
                     else:
                         self.pretratamiento.stock_patio_kg += g.carga_kg
+                    self._v2_after_unload(g, dest)
                     g.carga_kg = 0.0
                     g.route_dest_id = ""
                 continue
@@ -1191,6 +1201,7 @@ class GiroRedCaptacion:
                         g.carga_kg += toma
                         self.kg_recolectados += toma
                         self.retiros += 1
+                        self._v2_after_pickup_batea(g, b, toma)
                     g.route_dest_id = ""
                 continue
 
@@ -1214,6 +1225,7 @@ class GiroRedCaptacion:
                     obj.kg_pendiente -= toma
                     g.carga_kg += toma
                     self.kg_recolectados += toma
+                    self._v2_after_pickup_hogar(g, obj, toma)
                     g.route_dest_id = ""
 
     def _stop_demand_kg(self, kind: str, agent_id: str) -> float:
@@ -1283,7 +1295,7 @@ class GiroRedCaptacion:
         return stops
 
     def _choose_deposit(self, g: Gestor) -> Tuple[Any, str, str]:
-        pl, pt = self.punto_limpio, self.pretratamiento
+        pl, pt = self._v2_punto_descarga(g), self.pretratamiento
         if self.router is None:
             d_pl = (pl.x - g.x) ** 2 + (pl.y - g.y) ** 2
             d_pt = (pt.x - g.x) ** 2 + (pt.y - g.y) ** 2
@@ -1378,21 +1390,24 @@ class GiroRedCaptacion:
                 g.carga_kg += toma
                 self.kg_recolectados += toma
                 self.retiros += 1
+                self._v2_after_pickup_batea(g, b, toma)
             return toma
         h = next(hh for hh in self.hogares if hh.agent_id == stop["id"])
         toma = min(h.kg_pendiente, space)
         h.kg_pendiente -= toma
         g.carga_kg += toma
         self.kg_recolectados += toma
+        self._v2_after_pickup_hogar(g, h, toma)
         return toma
 
     def _deposit_carga(self, g: Gestor, dest_kind: str) -> None:
         if g.carga_kg <= 0:
             return
         if dest_kind == "pl":
-            self.punto_limpio.stock_kg += g.carga_kg
+            self._v2_punto_descarga(g).stock_kg += g.carga_kg
         else:
             self.pretratamiento.stock_patio_kg += g.carga_kg
+        self._v2_after_unload(g, dest_kind)
         g.carga_kg = 0.0
 
     def _tour_geometry(
@@ -1425,6 +1440,11 @@ class GiroRedCaptacion:
             points.append((self.punto_limpio.x, self.punto_limpio.y))
             pt_idx = len(points)
             points.append((self.pretratamiento.x, self.pretratamiento.y))
+            pl2 = getattr(self, "punto_limpio_2", None)
+            pl2_idx = None
+            if pl2 is not None:
+                pl2_idx = len(points)
+                points.append((pl2.x, pl2.y))
             dist_m, time_s = self._matrix_for_points(points)
             n_veh = len(self.gestores)
             demands = [0] * len(points)
@@ -1438,7 +1458,14 @@ class GiroRedCaptacion:
                 service[node] = max(30, int(round(st["service_min"] * 60.0)))
                 penalties.append(max(50, int(round(st["priority"] * 800.0))))
             starts = list(range(n_veh))
-            ends = [pl_idx if dep[1] == "pl" else pt_idx for dep in deposits]
+            ends = []
+            for dep in deposits:
+                if dep[1] != "pl":
+                    ends.append(pt_idx)
+                elif pl2 is not None and dep[0] is pl2 and pl2_idx is not None:
+                    ends.append(pl2_idx)
+                else:
+                    ends.append(pl_idx)
             caps = [
                 max(1, int(round(p.capacidad_camion - g.carga_kg))) for g in self.gestores
             ]
@@ -1531,8 +1558,11 @@ class GiroRedCaptacion:
                     b.nivel_pct = min(
                         100.0, b.nivel_pct + 100.0 * entrega / b.capacidad_kg
                     )
+                    self._v2_after_entrega(h, entrega, "batea", b)
                 else:
-                    self.punto_limpio.stock_kg += entrega
+                    dest_pl = self._v2_destino_entrega_pl(h)
+                    dest_pl.stock_kg += entrega
+                    self._v2_after_entrega(h, entrega, "pl", dest_pl)
 
     def _recicladores_venden(self) -> None:
         for rec in self.recicladores:
@@ -1543,13 +1573,16 @@ class GiroRedCaptacion:
                 self.compras += venta
                 self.pretratamiento.stock_patio_kg += venta
                 self.kg_recolectados += venta
+                self._v2_after_venta_reciclador(rec, venta)
 
     def _bateas_se_llenan(self) -> None:
         for b in self.bateas:
+            antes = b.nivel_pct
             b.nivel_pct = min(
                 110.0,
                 b.nivel_pct + b.tasa_llenado * (0.8 + self.rng.random() * 0.4),
             )
+            self._v2_after_llenado_batea(b, antes)
             if b.nivel_pct > 100:
                 self.desbordes += 1
                 b.nivel_pct = 100.0
@@ -1570,12 +1603,14 @@ class GiroRedCaptacion:
                 self.retiros += 1
                 self.pretratamiento.stock_patio_kg += kg
                 self.kg_recolectados += kg
+                self._v2_after_retiro_patio(b, kg)
 
     def _punto_limpio_despacha(self) -> None:
         if self.punto_limpio.stock_kg > 40:
             lote = min(self.punto_limpio.stock_kg, 60.0)
             self.punto_limpio.stock_kg -= lote
             self.pretratamiento.stock_patio_kg += lote
+            self._v2_after_despacho_pl(self.punto_limpio, lote)
 
     def _pretratamiento_procesa(self) -> None:
         pt = self.pretratamiento
@@ -1591,6 +1626,7 @@ class GiroRedCaptacion:
         self.kg_despachados_r += despacho
         val = self.rng.choice(self.valorizadoras)
         val.cola.append((self.t + self.p.retardo_ticket_v, despacho))
+        self._v2_after_despacho_r(despacho, merma)
 
     def _valorizadoras_emiten_tickets(self) -> None:
         for v in self.valorizadoras:
@@ -1603,6 +1639,39 @@ class GiroRedCaptacion:
                 else:
                     restantes.append((t_listo, kg))
             v.cola = restantes
+
+    def _v2_after_pickup_hogar(self, g: Gestor, h: Hogar, toma: float) -> None:
+        return
+
+    def _v2_after_pickup_batea(self, g: Gestor, b: Batea, toma: float) -> None:
+        return
+
+    def _v2_after_unload(self, g: Gestor, dest: str) -> None:
+        return
+
+    def _v2_destino_entrega_pl(self, h: Hogar) -> PuntoLimpio:
+        return self.punto_limpio
+
+    def _v2_punto_descarga(self, g: Gestor) -> PuntoLimpio:
+        return self.punto_limpio
+
+    def _v2_after_entrega(self, h: Hogar, entrega: float, dest: str, site: Any) -> None:
+        return
+
+    def _v2_after_venta_reciclador(self, rec: Reciclador, venta: float) -> None:
+        return
+
+    def _v2_after_llenado_batea(self, b: Batea, nivel_antes: float) -> None:
+        return
+
+    def _v2_after_retiro_patio(self, b: Batea, kg: float) -> None:
+        return
+
+    def _v2_after_despacho_pl(self, pl: PuntoLimpio, lote: float) -> None:
+        return
+
+    def _v2_after_despacho_r(self, despacho: float, merma: float) -> None:
+        return
 
     def _conciliar_meta(self) -> None:
         if self.t > self.p.retardo_dias:
@@ -1693,6 +1762,9 @@ def agents_table(model: GiroRedCaptacion) -> List[Dict[str, Any]]:
         )
     pl = model.punto_limpio
     rows.append(row(pl.agent_id, "punto_limpio", pl.x, pl.y, f"{pl.stock_kg:.1f} kg"))
+    pl2 = getattr(model, "punto_limpio_2", None)
+    if pl2 is not None:
+        rows.append(row(pl2.agent_id, "punto_limpio", pl2.x, pl2.y, f"{pl2.stock_kg:.1f} kg"))
     pt = model.pretratamiento
     rows.append(
         row(pt.agent_id, "pretratamiento", pt.x, pt.y, f"patio {pt.stock_patio_kg:.1f} kg")
@@ -1864,6 +1936,26 @@ def draw_world(model: GiroRedCaptacion, ax, show_hogares: bool = True) -> None:
         fontsize=6,
         zorder=5,
     )
+    pl2 = getattr(model, "punto_limpio_2", None)
+    if pl2 is not None:
+        ax.add_patch(
+            Rectangle(
+                (pl2.x - s, pl2.y - s),
+                2 * s,
+                2 * s,
+                facecolor="#1abc9c",
+                edgecolor="#0e6655",
+                zorder=3,
+            )
+        )
+        ax.text(
+            pl2.x,
+            pl2.y - (0.0025 if geo else 1.6),
+            f"{pl2.agent_id} {pl2.stock_kg:.0f}kg",
+            ha="center",
+            fontsize=6,
+            zorder=5,
+        )
 
     pt = model.pretratamiento
     s = 0.0018 if geo else 1.2
@@ -1934,6 +2026,11 @@ def draw_world(model: GiroRedCaptacion, ax, show_hogares: bool = True) -> None:
         Line2D([0], [0], marker="o", color="w", markerfacecolor="#16a085", markersize=7, label="Reciclador R##"),
         Patch(facecolor="#e6a057", edgecolor="#5a2e0c", label="Batea B##"),
         Patch(facecolor="#3d8b6e", edgecolor="#1f4d3a", label="Punto limpio PL1"),
+        *(
+            [Patch(facecolor="#1abc9c", edgecolor="#0e6655", label="IRA ilustrativa PL2")]
+            if getattr(model, "punto_limpio_2", None) is not None
+            else []
+        ),
         Patch(facecolor="#4a6fa5", edgecolor="#243b5c", label="Pretratamiento PT1"),
         Patch(facecolor="#6b4c9a", edgecolor="#2f1f4a", label="Valorizadora V##"),
     ]
@@ -2293,6 +2390,14 @@ def build_folium_map(model: GiroRedCaptacion, show_hogares: bool = True):
             html=f'<div style="font-size:11px;color:#1f4d3a;font-weight:700">{pl.agent_id}</div>'
         ),
     ).add_to(m)
+    pl2 = getattr(model, "punto_limpio_2", None)
+    if pl2 is not None:
+        folium.Marker(
+            [pl2.y, pl2.x],
+            tooltip=f"{pl2.agent_id} IRA ilustrativa",
+            popup=f"<b>{pl2.agent_id}</b><br>IRA ilustrativa<br>Stock {pl2.stock_kg:.0f} kg",
+            icon=folium.Icon(color="darkgreen", icon="home", prefix="fa"),
+        ).add_to(m)
 
     pt = model.pretratamiento
     folium.Marker(
@@ -2352,7 +2457,7 @@ def build_folium_map(model: GiroRedCaptacion, show_hogares: bool = True):
 
 
 def summary_dict(model: GiroRedCaptacion) -> dict:
-    return {
+    out = {
         "días": model.t,
         "escenario": model.p.scenario_id,
         "kg_recolectados": round(model.kg_recolectados, 1),
@@ -2379,6 +2484,10 @@ def summary_dict(model: GiroRedCaptacion) -> dict:
         "hogares_censo_manzanas": sum(m["n_hog"] for m in model.manzanas),
         "personas_censo_manzanas": sum(m["n_per"] for m in model.manzanas),
     }
+    if str(getattr(model.p, "modelo", "v1")).lower() == "v2" and hasattr(model, "resumen_v2"):
+        out["modelo"] = "v2"
+        out.update(model.resumen_v2())
+    return out
 
 
 def run_simulation(
@@ -2386,8 +2495,18 @@ def run_simulation(
     steps: Optional[int] = None,
     scenario_meta: Optional[Dict[str, Any]] = None,
 ) -> GiroRedCaptacion:
-    model = GiroRedCaptacion(params, scenario_meta=scenario_meta)
+    if str(getattr(params, "modelo", "v1")).lower() == "v2":
+        from giro_abm_v2 import GiroRedCaptacionV2, preparar_params_v2
+
+        preparar_params_v2(params)
+        model: GiroRedCaptacion = GiroRedCaptacionV2(params, scenario_meta=scenario_meta)
+    else:
+        model = GiroRedCaptacion(params, scenario_meta=scenario_meta)
     model.run(steps=steps)
+    if str(getattr(params, "modelo", "v1")).lower() == "v2":
+        from giro_abm_v2 import completar_contrafactual_ira
+
+        completar_contrafactual_ira(model, steps=steps)
     return model
 
 
@@ -2444,9 +2563,29 @@ def main() -> None:
         default=None,
         help="heuristico | optimizado (solo penalolen_manzanas)",
     )
+    ap.add_argument(
+        "--modelo",
+        type=str,
+        default="v1",
+        help="v1 | v2 (v1 por defecto; v2 lee data/modelo_v2.yaml)",
+    )
+    ap.add_argument(
+        "--ira-nueva",
+        action="store_true",
+        help="v2 en penalolen_manzanas: agrega la IRA ilustrativa PL2",
+    )
+    ap.add_argument(
+        "--frecuencia",
+        type=int,
+        default=None,
+        help="v2 en penalolen_manzanas: cada cuántos días sale el gestor",
+    )
     args = ap.parse_args()
 
     p, meta = load_scenario(args.scenario)
+    p.modelo = (args.modelo or "v1").strip().lower()
+    if p.modelo not in ("v1", "v2"):
+        raise SystemExit(" --modelo debe ser v1 o v2")
     if args.seed is not None:
         p.seed = args.seed
     if args.umbral is not None:
@@ -2455,6 +2594,14 @@ def main() -> None:
         p.horizonte_dias = args.steps
     if args.ruteo:
         p.routing_mode = args.ruteo.strip().lower()
+    if p.modelo == "v2":
+        from giro_abm_v2 import preparar_params_v2
+
+        preparar_params_v2(p)
+        if args.ira_nueva and p.scenario_id == "penalolen_manzanas" and p.v2:
+            p.v2["ira_nueva"]["activa"] = True
+        if args.frecuencia is not None and p.v2:
+            p.v2["frecuencia_recoleccion_dias"] = max(1, int(args.frecuencia))
 
     model = run_simulation(p, scenario_meta=meta)
     paths = save_figures(model, args.out)
@@ -2462,6 +2609,7 @@ def main() -> None:
     csv_path = write_hist_csv(model, args.out / "piloto-series.csv")
 
     print("OK piloto ABM GIRO")
+    print(f"  modelo: {p.modelo}")
     print(f"  escenario: {p.scenario_id} ({meta.get('nombre')})")
     print(f"  ruteo: {model.routing_status} · modo {p.routing_mode}")
     if model.last_vrp:
@@ -2473,6 +2621,20 @@ def main() -> None:
         f"(brecha info: {model.kg_tickets_v - model.kg_conciliados:.0f})"
     )
     print(f"  desbordes:   {model.desbordes}  retiros: {model.retiros}")
+    if p.modelo == "v2" and hasattr(model, "resumen_v2"):
+        extra = model.resumen_v2()
+        print("  v2: supuestos ilustrativos; no declara cumplimiento legal")
+        if "cobertura_muestra" in extra:
+            print(
+                f"  cobertura de la muestra: {100.0 * extra['cobertura_muestra']:.1f}% "
+                f"({extra.get('hogares_muestra_cubiertos')}/{extra.get('hogares_muestra')})"
+            )
+        if extra.get("ira_contrafactual"):
+            cf = extra["ira_contrafactual"]
+            print(
+                f"  IRA nueva: captación sitio {cf.get('kg_captacion_sitio_nuevo')} kg; "
+                f"cambio otros canales {cf.get('cambio_otros_canales_kg')}"
+            )
     print(f"  agentes:     {len(agents_table(model))} filas")
     print(f"  resumen: {summary}")
     print(f"  csv: {csv_path}")

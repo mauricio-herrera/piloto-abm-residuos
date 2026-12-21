@@ -1,0 +1,95 @@
+# Supuestos ilustrativos de la versión 2 del piloto ABM.
+# NO son datos de la plataforma GIRO ni cifras del DS N.º 12/2020.
+# Los YAML de escenario (penalolen_demo, penalolen_manzanas) no se reinterpretan:
+# v1 no lee este archivo. v2 lo lee solo si el interruptor --modelo v2 está activo.
+
+id: modelo_v2
+nombre: Piloto ABM versión 2 (extensión ilustrativa)
+
+# Tres materialidades con nombres genéricos. El borrador CIRCULAR ID27
+# pide desagregar por materialidad y no nombra los tipos.
+materialidades:
+  - id: A
+    nombre: materialidad A
+    # Fracción de la generación diaria del hogar (supuesto; suman 1).
+    fraccion_generacion: 0.40
+    fraccion_merma: 0.08
+    fraccion_rechazo: 0.05
+    meta_kg: 4800
+    # Subconjunto ilustrativo de valorizadoras que pueden recibir esta materialidad.
+    destinos: [V01, V02]
+  - id: B
+    nombre: materialidad B
+    fraccion_generacion: 0.35
+    fraccion_merma: 0.10
+    fraccion_rechazo: 0.06
+    meta_kg: 4200
+    destinos: [V01]
+  - id: C
+    nombre: materialidad C
+    fraccion_generacion: 0.25
+    fraccion_merma: 0.07
+    fraccion_rechazo: 0.04
+    meta_kg: 3000
+    destinos: [V02]
+
+categorias:
+  domiciliaria:
+    activa: true
+    nota: Flujo de hogares de la muestra. No es el padrón ni una declaración de productores.
+  no_domiciliaria:
+    # 0 = categoría en cero. Un valor > 0 es un flujo supuesto, no un dato observado.
+    flujo_kg_dia: 0.0
+    nota: >
+      Categoría no domiciliaria en cero por defecto. Si se sube el flujo,
+      es un supuesto ilustrativo. Sin HORECA, comercio ni industria.
+
+canales:
+  # Solo se activan en penalolen_manzanas. Etiqueta del kilo, no un canal nuevo de conducta.
+  puerta_a_puerta: true
+  ira_punto_limpio: true
+  reciclador: true
+  punto_verde: false
+  nota: Punto verde apagado. No hay HORECA, comercio ni industria.
+
+cobertura:
+  nota: >
+    Cobertura de la muestra: hogares de la muestra ABM con al menos un
+    servicio de recolección o una entrega en el horizonte. No es cobertura
+    del padrón ni obligación del Plan de Gestión.
+
+frecuencia_recoleccion_dias: 1
+# Cada cuántos días sale el gestor. 1 = salida diaria, como en v1.
+# No cambia la conducta de los hogares (generación ni entrega voluntaria).
+
+ira_nueva:
+  activa: false
+  id: PL2
+  lon: -70.560
+  lat: -33.470
+  # Supuesto de participación ante la IRA nueva. 0 = la conducta de entrega no cambia.
+  participacion_extra: 0.0
+  nota: >
+    Ubicación ilustrativa de un segundo punto de recepción, no una IRA oficial.
+    Con la misma semilla se compara contra la corrida sin IRA nueva y se separa
+    captación del sitio nuevo y cambio en los otros canales.
+    La participación sigue siendo un supuesto.
+
+valorizadora:
+  capacidad_kg_dia: 90.0
+  nota: >
+    Tope ilustrativo por valorizadora y día. Si no cabe, el despacho espera.
+    La fracción de rechazo por materialidad hace perder kilos antes del ticket.
+    La merma de pretratamiento se conserva y es otra cosa.
+
+supuestos:
+  - "Materialidades A/B/C son etiquetas genéricas. No son nombres oficiales ni la lista del decreto."
+  - "Generación, merma, rechazo y meta en kg por materialidad son supuestos ilustrativos, no datos GIRO ni cifras del DS N.º 12/2020."
+  - "La categoría no domiciliaria puede quedar en cero o como flujo supuesto declarado. No se modelan HORECA, comercio ni industria."
+  - "Los canales son etiquetas del kilo: puerta a puerta, IRA/punto limpio y reciclador. Punto verde apagado."
+  - "La cobertura se informa solo sobre la muestra del ABM, no sobre las viviendas del censo ni sobre una obligación de cobertura."
+  - "La frecuencia indica cada cuántos días sale el gestor. No se modifica la conducta de los hogares."
+  - "La IRA nueva es un sitio ilustrativo. La participación ante ella es un supuesto (por defecto no cambia la entrega)."
+  - "Capacidad y rechazo de valorizadora, y el subconjunto de destinos por materialidad, son ilustrativos. Las ubicaciones siguen sin ser oficiales."
+  - "Las series muestran kg conciliados por materialidad frente a una meta ilustrativa, y la cobertura de la muestra. No declaran cumplimiento legal."
+  - "Heurístico y OR-Tools siguen minimizando distancia. En v2 el VRP puede incluir paradas de hogares y de bateas ya existentes."
