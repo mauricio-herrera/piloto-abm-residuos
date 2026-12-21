@@ -20,6 +20,8 @@ Demo conceptual TRL~2 de simulación basada en agentes para la red municipal/ter
 
 No es el entregable FONDEF completo (L1–L8) ni la plataforma CIRCULAR. Los números del escenario Peñalolén son supuestos documentados, no datos auditados de la plataforma GIRO.
 
+La formulación matemática de las reglas implementadas (v1, ruteo y v2) está en [`docs/formulacion-matematica.md`](docs/formulacion-matematica.md).
+
 La versión por defecto es **v1**. La **v2** se activa con `--modelo v2` o con el selector de Streamlit. v2 suma materialidades genéricas A/B/C, categorías domiciliaria y no domiciliaria, y en manzanas canales, cobertura de la muestra, frecuencia e IRA ilustrativa. Esos números están en `data/modelo_v2.yaml`: son supuestos, no datos GIRO ni cifras del DS 12/2020, y no declaran cumplimiento legal.
 
 ## Instalación
@@ -155,6 +157,7 @@ Fuera de esta versión: sanciones, porcentajes legales, nombres oficiales de mat
 | `docs/piloto-penalolen-manzanas.png` | Captura del mapa Folium con manzanas censales |
 | `docs/piloto-penalolen-ortools.png` | Captura del modo optimizado OR-Tools |
 | `docs/piloto-v2-streamlit.png` | Captura Streamlit de la versión 2 |
+| `docs/formulacion-matematica.md` | Formulación matemática de las reglas implementadas |
 | `piloto-abm-residuos.md` | Notas del piloto |
 | `plan-mejoras-tlr2.md` | Plan del sprint TRL~2 |
 | `LICENSE` | MIT |
