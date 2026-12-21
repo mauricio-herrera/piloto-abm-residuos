@@ -53,15 +53,24 @@ with st.sidebar:
     st.header("Modelo")
     modelo = st.radio(
         "Versión del modelo",
-        options=["v1", "v2"],
+        options=["v1", "v2", "v3"],
         index=0,
         horizontal=True,
-        help="v1 es el piloto ya demostrado. v2 suma materialidades y categorías con supuestos ilustrativos.",
+        help=(
+            "v1 es el piloto ya demostrado. v2 suma materialidades y categorías "
+            "con supuestos ilustrativos. v3 compara réplicas con media, VaR y CVaR."
+        ),
     )
     if modelo == "v2":
         st.caption(
             "v2 usa supuestos ilustrativos de data/modelo_v2.yaml. "
             "No son datos GIRO ni cifras del DS 12/2020. No declara cumplimiento legal."
+        )
+    if modelo == "v3":
+        st.caption(
+            "v3 evalúa la cola de incumplimiento ilustrativo de la meta conciliada. "
+            "No cambia las reglas diarias de v2, salvo una variante de la prioridad "
+            "de meta que el VRP ya tiene. No declara cumplimiento legal."
         )
 
     st.header("Escenario")
@@ -199,8 +208,40 @@ with st.sidebar:
                 "Sigue minimizando distancia."
             )
 
+    v3_n = None
+    v3_alpha = 0.90
+    if modelo == "v3":
+        from giro_abm_v3 import ALPHA_DEFAULT, N_FORMULACION, n_default_para
+
+        st.header("Comparación v3")
+        v3_n = st.number_input(
+            "Réplicas N",
+            min_value=1,
+            max_value=N_FORMULACION,
+            value=int(n_default_para(scenario_id)),
+            step=1,
+            help=(
+                f"N por defecto es menor que {N_FORMULACION} en escenarios geo, "
+                f"porque {N_FORMULACION} réplicas de manzanas no caben en un tiempo "
+                f"razonable. {N_FORMULACION} queda disponible."
+            ),
+        )
+        v3_alpha = st.number_input(
+            "Nivel α de VaR y CVaR",
+            min_value=0.50,
+            max_value=0.99,
+            value=float(ALPHA_DEFAULT),
+            step=0.01,
+            help="Supuesto ilustrativo. α = 0,90 mira el 10 % de réplicas con mayor pérdida.",
+        )
+        st.caption(
+            "Misma lista de semillas para cada política. "
+            "Pérdida de cierre L = max(0, M − C). "
+            "La política que minimiza el CVaR no está implementada: faltan costos y un menú de ruteo CVaR."
+        )
+
     v2_ui = {}
-    if modelo == "v2":
+    if modelo in ("v2", "v3"):
         from giro_abm_v2 import load_modelo_v2
 
         try:
@@ -318,6 +359,7 @@ if "model" not in st.session_state:
     st.session_state.resumen = None
     st.session_state.scenario_meta = None
     st.session_state.show_hogares = True
+    st.session_state.comparacion_v3 = None
 
 if correr:
     if not scenario_ready:
@@ -346,7 +388,34 @@ if correr:
             ruteo_mode if scenario_id == "penalolen_manzanas" else "heuristico"
         )
         params.modelo = modelo
-        if modelo == "v2":
+        if modelo == "v3":
+            from giro_abm_v3 import comparar_politicas
+
+            spin_v3 = (
+                f"Comparando {int(v3_n)} réplicas por política "
+                f"(α={float(v3_alpha):.2f})…"
+            )
+            with st.spinner(spin_v3):
+                resultado_v3 = comparar_politicas(
+                    scenario_id,
+                    n=int(v3_n or 1),
+                    alpha=float(v3_alpha),
+                    seed0=int(seed),
+                    steps=int(horizonte),
+                    umbral=float(umbral),
+                    ira_nueva=bool(v2_ui.get("ira_nueva")),
+                    frecuencia=int(v2_ui.get("frecuencia") or 1)
+                    if scenario_id == "penalolen_manzanas"
+                    else None,
+                    workers=1,
+                )
+            st.session_state.model = None
+            st.session_state.resumen = None
+            st.session_state.scenario_meta = scenario_meta
+            st.session_state.show_hogares = show_hogares
+            st.session_state.comparacion_v3 = resultado_v3
+            st.rerun()
+        elif modelo == "v2":
             from giro_abm_v2 import preparar_params_v2
 
             preparar_params_v2(params)
@@ -369,6 +438,7 @@ if correr:
             params.meta_anual_kg = sum(
                 float(m.get("meta_kg") or 0.0) for m in cfg.get("materialidades") or []
             ) or params.meta_anual_kg
+            st.session_state.comparacion_v3 = None
 
         spin = (
             "Simulando rutas OR-Tools…"
@@ -381,11 +451,49 @@ if correr:
             st.session_state.resumen = summary_dict(model)
             st.session_state.scenario_meta = scenario_meta
             st.session_state.show_hogares = show_hogares
+            st.session_state.comparacion_v3 = None
 
 model = st.session_state.model
 resumen = st.session_state.resumen
 scenario_meta = st.session_state.scenario_meta
 show_h = st.session_state.get("show_hogares", True)
+comparacion_v3 = st.session_state.get("comparacion_v3")
+
+if comparacion_v3:
+    from giro_abm_v3 import tabla_markdown
+
+    st.subheader("Comparación v3: media, VaR y CVaR")
+    st.caption(
+        f"Escenario {comparacion_v3['scenario_id']} · N={comparacion_v3['n']} · "
+        f"α={comparacion_v3['alpha']:.2f} · semillas "
+        f"{comparacion_v3['semillas'][0]}…{comparacion_v3['semillas'][-1]}. "
+        "Pérdida L = max(0, M − C) al cierre. No declara cumplimiento legal."
+    )
+    filas = []
+    for pol in comparacion_v3["politicas"]:
+        d = pol["L_delta"]
+        filas.append(
+            {
+                "Política": pol["nombre"],
+                "Media LΔ (kg)": round(float(d["media_perdida"]), 1),
+                "VaR (kg)": round(float(d["var"]), 1),
+                "CVaR (kg)": round(float(d["cvar"]), 1),
+                "Media conciliados (kg)": round(float(d["media_conciliados"]), 1),
+                "Media brecha con signo (kg)": round(float(d["media_brecha_con_signo"]), 1),
+                "Fracción LΔ = 0": round(float(d["fraccion_sin_incumplimiento"]), 2),
+            }
+        )
+    st.dataframe(filas, use_container_width=True, hide_index=True)
+    st.markdown("**Qué falta para una política que minimice el CVaR**")
+    for item in comparacion_v3.get("falta_politica_cvar") or []:
+        st.markdown(f"- {item}")
+    st.download_button(
+        "Descargar tabla v3",
+        data=tabla_markdown(comparacion_v3).encode("utf-8"),
+        file_name="comparacion-v3.md",
+        mime="text/markdown",
+    )
+    st.stop()
 
 if model is None:
     st.info("Configura el escenario y parámetros en la barra lateral y pulsa **Correr**.")

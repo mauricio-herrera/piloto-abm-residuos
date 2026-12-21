@@ -1,10 +1,10 @@
 # Formulación matemática del piloto ABM de residuos
 
-Este texto formaliza las reglas que ejecuta el código del piloto. Cada ecuación, umbral, sorteo o supuesto corresponde a una regla implementada en `giro_abm_piloto.py`, `giro_abm_v2.py`, `giro_abm_app.py`, los YAML de `data/` y el README. Si una regla es un sorteo, un umbral o un supuesto, se escribe así.
+Este texto formaliza las reglas que ejecuta el código del piloto. Cada ecuación, umbral, sorteo o supuesto corresponde a una regla implementada en `giro_abm_piloto.py`, `giro_abm_v2.py`, `giro_abm_v3.py`, `giro_abm_app.py`, los YAML de `data/` y el README. Si una regla es un sorteo, un umbral o un supuesto, se escribe así.
 
-La versión por defecto es **v1**. La **v2** es opcional. Los números son ilustrativos: no son datos de la plataforma GIRO ni cifras del DS N.º 12/2020, y no declaran cumplimiento legal.
+La versión por defecto es **v1**. La **v2** es opcional. La **v3** es opcional y evalúa réplicas; no reemplaza las reglas diarias de v2. Los números son ilustrativos: no son datos de la plataforma GIRO ni cifras del DS N.º 12/2020, y no declaran cumplimiento legal.
 
-Fuentes leídas: commit de referencia `2ea1025` o posterior en `main` del repositorio `mauricio-herrera/piloto-abm-residuos`.
+Fuentes leídas: commit de referencia `2ea1025` o posterior en `main` del repositorio `mauricio-herrera/piloto-abm-residuos`, y la implementación v3 de la comparación de réplicas.
 
 ---
 
@@ -17,11 +17,12 @@ Alcance de esta formulación:
 - Escenarios del código: `abstracto`, `penalolen_demo` y `penalolen_manzanas`.
 - Modelo **v1** por defecto (`--modelo v1`, o sin `--modelo`). Una categoría agregada de material.
 - Modelo **v2** opcional (`--modelo v2`). Suma materialidades genéricas A/B/C y categorías domiciliaria y no domiciliaria; en `penalolen_manzanas` suma además canales como etiqueta del kilo, cobertura de la muestra, frecuencia de salida del gestor e IRA nueva ilustrativa.
+- Modelo **v3** opcional (`--modelo v3`). Conserva las reglas diarias de v2 y compara réplicas con media, VaR y CVaR de la pérdida de cierre \(L^{\Delta} = \max(0, M - C)\).
 - Ruteo heurístico (camino más corto diario) y, solo en `penalolen_manzanas`, un VRP diario OR-Tools.
 
 Fuera de alcance: el entregable FONDEF completo, la plataforma CIRCULAR, el modelo NetLogo (cubre el escenario abstracto y no replica el geo, el VRP ni la v2) y cualquier cifra oficial de metas, coberturas o sanciones.
 
-Los parámetros de `data/penalolen_demo.yaml`, `data/penalolen_manzanas.yaml` y `data/modelo_v2.yaml` son supuestos documentados. v1 no lee `data/modelo_v2.yaml`. v2 lo lee solo si el interruptor `--modelo v2` está activo, y no reinterpreta el YAML del escenario.
+Los parámetros de `data/penalolen_demo.yaml`, `data/penalolen_manzanas.yaml` y `data/modelo_v2.yaml` son supuestos documentados. v1 no lee `data/modelo_v2.yaml`. v2 lo lee solo si el interruptor `--modelo v2` está activo, y no reinterpreta el YAML del escenario. v3 reutiliza esas mismas lecturas cuando corre una política v2.
 
 Valores ilustrativos de los YAML de escenario Peñalolén (no calibrados):
 
@@ -434,6 +435,8 @@ Si hay atraso:
 
 Eso sube la prioridad de bateas más llenas y de hogares en manzanas con más \(n_{\mathrm{hog}}\). No es un nowcast ni una restricción de cumplimiento.
 
+El interruptor `prioridad_meta_vrp` vale `auto` en v1 y v2, y entonces se usa exactamente el umbral anterior. v3 puede pedir `siempre`: en ese caso se aplican los mismos multiplicadores todos los días, sin umbral de atraso. Esa variante no introduce costos nuevos ni cambia el objetivo de distancia.
+
 #### 4.2.5 Rezago
 
 Las paradas candidatas no servidas pasan al día siguiente y su contador de rezago sube en 1. Los hogares con \(q_h > 2\) que ni siquiera entraron a la muestra del día también ruedan. En este modo no hay retiro de patio de bateas.
@@ -648,7 +651,7 @@ Dentro de cada fase, hogares, gestores, recicladores, bateas y valorizadoras se 
 
 Una corrida queda determinada por escenario, versión del modelo, modo de ruteo, parámetros, horizonte y semilla. El CLI y Streamlit informan o usan esa semilla. Repetir la misma semilla repite la misma trayectoria, salvo que cambie un interruptor que consuma aleatoriedad adicional (por ejemplo, colocar \(\mathrm{PL2}\) consume sorteos de anclaje a manzana, y el contrafactual vuelve a sembrar un modelo nuevo con la IRA apagada).
 
-No hay un conjunto de réplicas Monte Carlo automático: cada ejecución es una réplica. Para comparar escenarios hay que fijar la semilla y cambiar un solo interruptor.
+En v1 y v2 no hay un conjunto de réplicas Monte Carlo automático: cada ejecución es una réplica. Para comparar escenarios hay que fijar la semilla y cambiar un solo interruptor. v3 sí corre un lote de réplicas (sección 8).
 
 ### 6.3 Salidas
 
@@ -684,6 +687,73 @@ El código no implementa, y esta formulación no introduce:
 - nombres oficiales de materialidad, HORECA, comercio, industria ni punto verde operativo;
 - retardos calibrados con la plataforma GIRO (los retardos \(d_C\) y \(d_V\) y el factor \(0{,}15\) son reglas piloto);
 - un plan de ruteo GIRO ni un óptimo certificado del VRP;
+- una política de operación que minimice el CVaR, costos de recolección, ni aprendizaje por refuerzo;
 - la plataforma CIRCULAR completa ni los módulos L1–L8 del diseño FONDEF.
 
 Los sitios \(\mathrm{PL1}\), \(\mathrm{PT1}\), \(\mathrm{V01}\), \(\mathrm{V02}\) y, si se activa, \(\mathrm{PL2}\) son ubicaciones ilustrativas. Los hogares del ABM son una muestra espacial, no las viviendas del censo.
+
+---
+
+## 8. Evaluación v3: réplicas, VaR y CVaR
+
+v3 se activa con `--modelo v3` o con el selector de Streamlit. v1 sigue siendo el default. Una corrida v2 con los mismos interruptores reproduce el mismo resultado que antes de v3.
+
+### 8.1 Qué no cambia
+
+Las reglas diarias de una política v2 siguen siendo las de la sección 5. Las de una política v1 siguen siendo las de la sección 3. v3 no añade generación, entrega, merma, rechazo ni conciliación nuevas.
+
+La única variante de política que v3 introduce es `prioridad_meta_vrp = siempre` sobre el VRP ya implementado: los mismos multiplicadores de prioridad de la sección 4.2.4, aplicados todos los días. El VRP de referencia sigue minimizando distancia y usa `prioridad_meta_vrp = auto`.
+
+### 8.2 Pérdida, réplicas y estimadores
+
+La pérdida principal de una réplica es el déficit de cierre
+
+\[
+L^{\Delta} = \max\bigl(0,\ M - C\bigr),
+\]
+
+con \(C\) = `kg_conciliados` y \(M\) = `meta_anual_kg` al terminar. En v2, si la suma de metas de materialidades es positiva, \(M\) es esa suma. El informe complementario usa
+
+\[
+L^{\mathrm{tray}} = \max\bigl(0,\ \max_t \Delta^{\mathrm{meta}}(t)\bigr)
+\]
+
+leído de `brecha_meta`. En políticas v2 se informa también \(L^{\rho} =\) `kg_rechazo_valorizadora`. No se arma un CVaR combinado: faltan costos.
+
+Las semillas son \(s_i = s_0 + i - 1\), \(i = 1,\ldots,N\), con \(s_0\) igual a la semilla del escenario salvo `--seed`. Cada política usa la misma lista.
+
+Con las pérdidas ordenadas \(L_{(1)} \le \cdots \le L_{(N)}\) y \(\alpha = 0{,}90\):
+
+\[
+\widehat{\mathrm{VaR}}_{\alpha} = L_{\bigl(\lceil \alpha N \rceil\bigr)},
+\qquad
+\widehat{\mathrm{CVaR}}_{\alpha}
+= \frac{1}{n_{\mathrm{cola}}}
+\sum_{i = N - n_{\mathrm{cola}} + 1}^{N} L_{(i)},
+\qquad
+n_{\mathrm{cola}} = \lceil (1-\alpha)N \rceil.
+\]
+
+Se informa también la media de \(L^{\Delta}\), la media de \(C\), la media de la brecha con signo y la fracción de réplicas con \(L^{\Delta} = 0\).
+
+### 8.3 N usado
+
+La formulación propone \(N = 200\). El código deja `--replicas 200` disponible. El default operativo es \(N = 200\) en abstracto y \(N = 40\) en `penalolen_demo` y `penalolen_manzanas`, porque 200 réplicas de manzanas, sobre todo con VRP, no caben en un tiempo razonable en el entorno de esta implementación. \(\alpha\) y \(N\) siguen siendo supuestos de muestreo, no tamaños de GIRO.
+
+### 8.4 Políticas comparadas
+
+El menú implementado, con las mismas semillas, es:
+
+- v1 heurístico;
+- v2 heurístico;
+- en `penalolen_manzanas`: v1 VRP optimizado, v2 VRP optimizado, y v2 VRP con prioridad de meta siempre activa.
+
+Fuera de manzanas no hay VRP: la comparación se limita a v1 y v2 heurísticos.
+
+### 8.5 Lo que v3 no implementa
+
+No hay una política \(\pi_{\mathrm{CVaR}}\) que minimice \(\mathrm{CVaR}_{\alpha}(L^{\Delta})\). Esa política exigiría un menú de ruteo distinto de minimizar distancia, y costos o conducta que el piloto no tiene. No se inventaron. Tampoco se implementó la elección de destino entre valorizadoras distinta del barajado actual, ni la forma lineal de Rockafellar–Uryasev sobre un menú CVaR, ni el aprendizaje por refuerzo.
+
+El VRP con `vrp_time_limit_ms` no certifica un óptimo y no es bit-reproducible: repetir la misma semilla puede cambiar los kg conciliados. El ruteo heurístico sí reproduce la trayectoria.
+
+La definición extendida de VaR y CVaR sigue en `docs/formulacion-cvar-v3.md`.

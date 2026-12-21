@@ -8,6 +8,7 @@ Uso:
   python3 giro_abm_piloto.py --scenario penalolen_manzanas --seed 7
   python3 giro_abm_piloto.py --scenario penalolen_manzanas --ruteo optimizado --seed 7
   python3 giro_abm_piloto.py --out /ruta/dir --steps 120
+  python3 giro_abm_piloto.py --modelo v3 --scenario penalolen_manzanas --seed 7 --steps 120
 """
 
 from __future__ import annotations
@@ -93,6 +94,9 @@ class Params:
     # Interruptor de modelo. v1 es el default y no lee parámetros de v2.
     modelo: str = "v1"
     v2: Optional[Dict[str, Any]] = None
+    # Prioridad suave de la meta en el VRP. auto = regla actual (solo si hay atraso).
+    # siempre / nunca son variantes de esa misma prioridad, usadas por la comparación v3.
+    prioridad_meta_vrp: str = "auto"
 
 
 # ---------------------------------------------------------------------------
@@ -1006,6 +1010,15 @@ class GiroRedCaptacion:
     def brecha_meta_kg(self, t: Optional[int] = None) -> float:
         return self.trayectoria_meta_kg(t) - float(self.kg_conciliados)
 
+    def _prioridad_meta_activa(self) -> bool:
+        """Atraso de meta del VRP. auto conserva la regla ya implementada."""
+        modo = str(getattr(self.p, "prioridad_meta_vrp", "auto") or "auto").strip().lower()
+        if modo in ("siempre", "always", "on"):
+            return True
+        if modo in ("nunca", "never", "off"):
+            return False
+        return self.brecha_meta_kg() > 0.02 * max(1.0, self.trayectoria_meta_kg())
+
     def step(self) -> None:
         self._generar_residuos()
         self._gestores_recolectan()
@@ -1238,7 +1251,7 @@ class GiroRedCaptacion:
     def _daily_candidate_stops(self) -> List[Dict[str, Any]]:
         """Paradas del día: bateas sobre umbral + muestra de hogares. Omite bateas bajo umbral."""
         p = self.p
-        lag = self.brecha_meta_kg() > 0.02 * max(1.0, self.trayectoria_meta_kg())
+        lag = self._prioridad_meta_activa()
         self.meta_lag = lag
         stops: List[Dict[str, Any]] = []
         for b in self.bateas:
@@ -2484,8 +2497,9 @@ def summary_dict(model: GiroRedCaptacion) -> dict:
         "hogares_censo_manzanas": sum(m["n_hog"] for m in model.manzanas),
         "personas_censo_manzanas": sum(m["n_per"] for m in model.manzanas),
     }
-    if str(getattr(model.p, "modelo", "v1")).lower() == "v2" and hasattr(model, "resumen_v2"):
-        out["modelo"] = "v2"
+    modelo = str(getattr(model.p, "modelo", "v1")).lower()
+    if modelo in ("v2", "v3") and hasattr(model, "resumen_v2"):
+        out["modelo"] = modelo
         out.update(model.resumen_v2())
     return out
 
@@ -2495,7 +2509,10 @@ def run_simulation(
     steps: Optional[int] = None,
     scenario_meta: Optional[Dict[str, Any]] = None,
 ) -> GiroRedCaptacion:
-    if str(getattr(params, "modelo", "v1")).lower() == "v2":
+    modelo = str(getattr(params, "modelo", "v1")).lower()
+    # v3 reutiliza las reglas diarias de v2. La comparación de réplicas vive en giro_abm_v3.
+    usar_v2 = modelo in ("v2", "v3")
+    if usar_v2:
         from giro_abm_v2 import GiroRedCaptacionV2, preparar_params_v2
 
         preparar_params_v2(params)
@@ -2503,10 +2520,13 @@ def run_simulation(
     else:
         model = GiroRedCaptacion(params, scenario_meta=scenario_meta)
     model.run(steps=steps)
-    if str(getattr(params, "modelo", "v1")).lower() == "v2":
+    if usar_v2:
         from giro_abm_v2 import completar_contrafactual_ira
 
         completar_contrafactual_ira(model, steps=steps)
+    if modelo == "v3":
+        params.modelo = "v3"
+        model.p.modelo = "v3"
     return model
 
 
@@ -2567,7 +2587,7 @@ def main() -> None:
         "--modelo",
         type=str,
         default="v1",
-        help="v1 | v2 (v1 por defecto; v2 lee data/modelo_v2.yaml)",
+        help="v1 | v2 | v3 (v1 por defecto; v2 lee data/modelo_v2.yaml; v3 compara réplicas)",
     )
     ap.add_argument(
         "--ira-nueva",
@@ -2580,12 +2600,30 @@ def main() -> None:
         default=None,
         help="v2 en penalolen_manzanas: cada cuántos días sale el gestor",
     )
+    ap.add_argument(
+        "--replicas",
+        type=int,
+        default=None,
+        help="v3: número de réplicas N (default 40 en geo, 200 en abstracto; 200 queda disponible)",
+    )
+    ap.add_argument(
+        "--alpha",
+        type=float,
+        default=0.90,
+        help="v3: nivel α del VaR y del CVaR (default 0.90, supuesto ilustrativo)",
+    )
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="v3: procesos en paralelo para las réplicas",
+    )
     args = ap.parse_args()
 
     p, meta = load_scenario(args.scenario)
     p.modelo = (args.modelo or "v1").strip().lower()
-    if p.modelo not in ("v1", "v2"):
-        raise SystemExit(" --modelo debe ser v1 o v2")
+    if p.modelo not in ("v1", "v2", "v3"):
+        raise SystemExit(" --modelo debe ser v1, v2 o v3")
     if args.seed is not None:
         p.seed = args.seed
     if args.umbral is not None:
@@ -2594,6 +2632,26 @@ def main() -> None:
         p.horizonte_dias = args.steps
     if args.ruteo:
         p.routing_mode = args.ruteo.strip().lower()
+    if p.modelo == "v3":
+        from giro_abm_v3 import comparar_politicas, escribir_comparacion, imprimir_comparacion
+
+        resultado = comparar_politicas(
+            p.scenario_id,
+            n=args.replicas,
+            alpha=float(args.alpha),
+            seed0=p.seed,
+            steps=p.horizonte_dias,
+            umbral=args.umbral,
+            ira_nueva=bool(args.ira_nueva),
+            frecuencia=args.frecuencia,
+            workers=args.workers,
+        )
+        paths_v3 = escribir_comparacion(resultado, args.out)
+        imprimir_comparacion(resultado)
+        print(f"  tabla: {paths_v3['markdown']}")
+        print(f"  csv: {paths_v3['csv']}")
+        print(f"  replicas: {paths_v3['replicas']}")
+        return
     if p.modelo == "v2":
         from giro_abm_v2 import preparar_params_v2
 
@@ -2621,7 +2679,7 @@ def main() -> None:
         f"(brecha info: {model.kg_tickets_v - model.kg_conciliados:.0f})"
     )
     print(f"  desbordes:   {model.desbordes}  retiros: {model.retiros}")
-    if p.modelo == "v2" and hasattr(model, "resumen_v2"):
+    if p.modelo in ("v2", "v3") and hasattr(model, "resumen_v2"):
         extra = model.resumen_v2()
         print("  v2: supuestos ilustrativos; no declara cumplimiento legal")
         if "cobertura_muestra" in extra:

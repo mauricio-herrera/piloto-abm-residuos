@@ -16,13 +16,19 @@
 
 *Captura de v2 en Peñalolén (manzanas): materialidades A/B/C, cobertura de la muestra y supuestos ilustrativos. No declara cumplimiento legal.*
 
+![Streamlit de la comparación v3](docs/piloto-v3-streamlit.png)
+
+*Captura de v3: comparación de réplicas con media, VaR y CVaR. No declara cumplimiento legal.*
+
 Demo conceptual TRL~2 de simulación basada en agentes para la red municipal/territorial de captación de reciclables. El material entra por rutas de gestores, compras a recicladores y entrega voluntaria a bateas o puntos limpios; se acopia y pretrata; se despacha a valorizadoras. Solo los kilos conciliados (despacho R y ticket V) avanzan la meta REP, con retardo de información.
 
 No es el entregable FONDEF completo (L1–L8) ni la plataforma CIRCULAR. Los números del escenario Peñalolén son supuestos documentados, no datos auditados de la plataforma GIRO.
 
-La formulación matemática de las reglas implementadas (v1, ruteo y v2) está en [`docs/formulacion-matematica.md`](docs/formulacion-matematica.md).
+La formulación matemática de las reglas implementadas (v1, ruteo, v2 y la evaluación v3) está en [`docs/formulacion-matematica.md`](docs/formulacion-matematica.md). La definición de VaR y CVaR está en [`docs/formulacion-cvar-v3.md`](docs/formulacion-cvar-v3.md).
 
 La versión por defecto es **v1**. La **v2** se activa con `--modelo v2` o con el selector de Streamlit. v2 suma materialidades genéricas A/B/C, categorías domiciliaria y no domiciliaria, y en manzanas canales, cobertura de la muestra, frecuencia e IRA ilustrativa. Esos números están en `data/modelo_v2.yaml`: son supuestos, no datos GIRO ni cifras del DS 12/2020, y no declaran cumplimiento legal.
+
+La **v3** se activa con `--modelo v3` o con el selector de Streamlit. Conserva las reglas diarias de v2 y añade la comparación de réplicas: mismas semillas, pérdida de cierre \(L = \max(0, M - C)\), media, VaR y CVaR con \(\alpha = 0{,}90\). El N por defecto es 40 en escenarios geo y 200 en abstracto; `--replicas 200` deja disponible el N de la formulación. v3 no implementa una política nueva que minimice el CVaR: evalúa políticas que el código ya puede correr.
 
 ## Instalación
 
@@ -44,7 +50,7 @@ source .venv/bin/activate
 streamlit run giro_abm_app.py
 ```
 
-Abre `http://localhost:8501`. Deja el modelo en **v1** (default) o elige **v2**. Elige el escenario, revisa los supuestos en la barra lateral, ajusta los controles y pulsa **Correr**. En Peñalolén verás el mapa Folium con IDs, rutas de gestores sobre calles, series Plotly, tabla de agentes y descargas CSV/PNG. En **Peñalolén (manzanas censales)** el mapa suma el contorno tenue de las manzanas INE. En ese escenario aparece el selector **Modo de ruteo**: *Heurístico* (el comportamiento anterior) u *Optimizado (OR-Tools VRP)*. En v2, manzanas muestra además cobertura de la muestra, series por materialidad y el interruptor de IRA nueva.
+Abre `http://localhost:8501`. Deja el modelo en **v1** (default), elige **v2** o elige **v3**. Elige el escenario, revisa los supuestos en la barra lateral, ajusta los controles y pulsa **Correr**. En Peñalolén verás el mapa Folium con IDs, rutas de gestores sobre calles, series Plotly, tabla de agentes y descargas CSV/PNG. En **Peñalolén (manzanas censales)** el mapa suma el contorno tenue de las manzanas INE. En ese escenario aparece el selector **Modo de ruteo**: *Heurístico* (el comportamiento anterior) u *Optimizado (OR-Tools VRP)*. En v2, manzanas muestra además cobertura de la muestra, series por materialidad y el interruptor de IRA nueva. En v3, **Correr** lanza la comparación de réplicas y muestra la tabla de media, VaR y CVaR.
 
 ## CLI
 
@@ -56,9 +62,11 @@ python3 giro_abm_piloto.py --scenario penalolen_manzanas --ruteo optimizado --se
 python3 giro_abm_piloto.py --scenario abstracto --seed 7 --steps 120 --out ./salida
 python3 giro_abm_piloto.py --modelo v2 --scenario penalolen_manzanas --seed 7 --steps 120
 python3 giro_abm_piloto.py --modelo v2 --scenario penalolen_manzanas --ira-nueva --frecuencia 3 --seed 7 --steps 120
+python3 giro_abm_piloto.py --modelo v3 --scenario penalolen_manzanas --seed 7 --steps 120 --replicas 40 --alpha 0.90 --out ./salida-v3
+python3 giro_abm_piloto.py --modelo v3 --scenario abstracto --seed 42 --steps 120 --replicas 200 --out ./salida-v3
 ```
 
-Opciones: `--modelo` (`v1` por defecto | `v2`), `--scenario` (`abstracto` | `penalolen_demo` | `penalolen_manzanas`), `--ruteo` (`heuristico` | `optimizado`, solo manzanas), `--seed`, `--steps`, `--umbral`, `--out`. En v2 y manzanas: `--ira-nueva` y `--frecuencia`. Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`. Sin `--modelo`, o con `--modelo v1`, el resultado es el de la versión 1.
+Opciones: `--modelo` (`v1` por defecto | `v2` | `v3`), `--scenario` (`abstracto` | `penalolen_demo` | `penalolen_manzanas`), `--ruteo` (`heuristico` | `optimizado`, solo manzanas), `--seed`, `--steps`, `--umbral`, `--out`. En v2 y manzanas: `--ira-nueva` y `--frecuencia`. En v3: `--replicas`, `--alpha` y `--workers`. v1 y v2 generan mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`. v3 escribe `comparacion-v3.md`, `comparacion-v3.csv` y `comparacion-v3-replicas.csv`. Sin `--modelo`, o con `--modelo v1`, el resultado es el de la versión 1.
 
 ## NetLogo
 
@@ -132,6 +140,29 @@ v1 no cambia: una categoría agregada, los mismos escenarios, sliders y cadena. 
 
 Fuera de esta versión: sanciones, porcentajes legales, nombres oficiales de materialidad, precios, tarifas, contratos y la plataforma CIRCULAR completa.
 
+## Versión 3
+
+v3 no cambia el default v1 ni los resultados de v2. Añade la evaluación de cola de la formulación CVaR:
+
+- Una réplica es una corrida completa, determinada por escenario, modelo, ruteo, parámetros, horizonte y semilla.
+- Semillas \(s_i = s_0 + i - 1\), con \(s_0\) igual a la semilla del escenario salvo que se declare otra.
+- Pérdida principal al cierre: \(L^{\Delta} = \max(0, M - C)\), con \(C\) = kg conciliados y \(M\) = meta ilustrativa que el resumen ya usa.
+- Se informa también \(L^{\mathrm{tray}}\) y, en políticas v2, el rechazo de valorizadora \(L^{\rho}\).
+- Estimadores: media, \(\widehat{\mathrm{VaR}}_{\alpha} = L_{(\lceil \alpha N \rceil)}\) y \(\widehat{\mathrm{CVaR}}_{\alpha}\) = media de las \(\lceil (1-\alpha)N \rceil\) pérdidas más altas. \(\alpha = 0{,}90\).
+- N por defecto: 40 en `penalolen_demo` y `penalolen_manzanas`; 200 en abstracto. `--replicas 200` corre el N de la formulación.
+
+Políticas comparadas, con las mismas semillas:
+
+- v1 heurístico
+- v2 heurístico
+- en manzanas: v1 VRP optimizado, v2 VRP optimizado, y v2 VRP con la prioridad de meta **siempre activa** (los mismos multiplicadores que el VRP ya usa cuando hay atraso)
+
+La política de referencia del VRP sigue minimizando distancia. No se inventaron costos de recolección, otra conducta de hogares ni una regla nueva de destinos. Por eso v3 **no** elige todavía una política que minimice el CVaR de la brecha. Falta, entre otras cosas: un menú de ruteo orientado a kg conciliables, costos por metro/hora/kg rechazado, una regla de destino distinta del barajado actual, y la forma lineal de Rockafellar–Uryasev sobre ese menú.
+
+El VRP con límite corto de tiempo no es bit-reproducible: la misma semilla puede devolver conciliados distintos. El heurístico sí reproduce la trayectoria. Un ranking de CVaR ilustrativo no es una recomendación operativa ni una declaración de cumplimiento.
+
+La tabla de la corrida documentada está en [`docs/comparacion-v3.md`](docs/comparacion-v3.md).
+
 ## Limitaciones
 
 - v1: una categoría de material; sin precios ni contratos (L7).
@@ -140,7 +171,8 @@ Fuera de esta versión: sanciones, porcentajes legales, nombres oficiales de mat
 - Sitios PL/PT/V de Peñalolén ilustrativos, no oficiales. La IRA nueva PL2 también es ilustrativa.
 - En `penalolen_manzanas` los hogares son una muestra; no se simulan los 74 510 hogares censales. La escala usa `n_hog` relativo a la mediana de manzanas ocupadas. La cobertura v2 es cobertura de esa muestra.
 - El modo heurístico sigue siendo un camino más corto diario. El modo optimizado es un VRP piloto, no un plan GIRO calibrado ni un óptimo certificado.
-- NetLogo no replica aún el escenario geo, el VRP ni la v2.
+- v3 compara políticas ya existentes con media, VaR y CVaR. No implementa la política que minimiza el CVaR ni el aprendizaje por refuerzo.
+- NetLogo no replica aún el escenario geo, el VRP, la v2 ni la v3.
 
 ## Archivos
 
@@ -148,7 +180,8 @@ Fuera de esta versión: sanciones, porcentajes legales, nombres oficiales de mat
 | --- | --- |
 | `giro_abm_app.py` | Interfaz Streamlit |
 | `giro_abm_piloto.py` | Modelo v1, CLI y helpers |
-| `giro_abm_v2.py` | Extensión v2, solo si el interruptor está activo |
+| `giro_abm_v2.py` | Extensión v2, y reglas diarias que v3 reutiliza |
+| `giro_abm_v3.py` | Comparación de réplicas, VaR y CVaR |
 | `data/modelo_v2.yaml` | Supuestos ilustrativos de v2 |
 | `giro-red-captacion.nlogo` | Modelo NetLogo (abstracto) |
 | `requirements-abm.txt` | Dependencias pip |
@@ -157,7 +190,10 @@ Fuera de esta versión: sanciones, porcentajes legales, nombres oficiales de mat
 | `docs/piloto-penalolen-manzanas.png` | Captura del mapa Folium con manzanas censales |
 | `docs/piloto-penalolen-ortools.png` | Captura del modo optimizado OR-Tools |
 | `docs/piloto-v2-streamlit.png` | Captura Streamlit de la versión 2 |
+| `docs/piloto-v3-streamlit.png` | Captura Streamlit de la comparación v3 |
 | `docs/formulacion-matematica.md` | Formulación matemática de las reglas implementadas |
+| `docs/formulacion-cvar-v3.md` | Definición de VaR, CVaR y comparación v3 |
+| `docs/comparacion-v3.md` | Tabla de la comparación v3 documentada |
 | `piloto-abm-residuos.md` | Notas del piloto |
 | `plan-mejoras-tlr2.md` | Plan del sprint TRL~2 |
 | `LICENSE` | MIT |

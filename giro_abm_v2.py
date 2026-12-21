@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extensión v2 del piloto ABM. Solo corre si --modelo v2.
+"""Extensión v2 del piloto ABM. Corre si --modelo v2, y también como reglas diarias de v3.
 
 Los supuestos viven en data/modelo_v2.yaml. No son datos GIRO ni cifras
 del DS N.º 12/2020. La versión 1 no importa este módulo en su camino por defecto

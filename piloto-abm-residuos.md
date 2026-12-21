@@ -16,6 +16,8 @@ No es el entregable FONDEF completo (L1–L8) ni la plataforma CIRCULAR.
 
 La versión por defecto sigue siendo **v1**. La **v2** se enciende con `--modelo v2` o el selector de Streamlit. Conserva la cadena recolectado → despacho → ticket → conciliado y suma, con supuestos visibles, materialidades A/B/C y las categorías domiciliaria y no domiciliaria. En `penalolen_manzanas` suma canales, cobertura de la muestra, frecuencia e IRA ilustrativa. Nada de eso es dato GIRO ni cifra del DS 12/2020, y no se declara cumplimiento legal.
 
+La **v3** se enciende con `--modelo v3`. Conserva las reglas diarias de v2 y compara réplicas con media, VaR y CVaR de \(L = \max(0, M - C)\). No implementa una política que minimice el CVaR.
+
 ## Actores y reglas (PDF)
 
 | Actor | ID | En el piloto |
@@ -62,9 +64,10 @@ python3 giro_abm_piloto.py --scenario penalolen_manzanas --seed 7 --steps 120
 python3 giro_abm_piloto.py --scenario penalolen_manzanas --ruteo optimizado --seed 7 --steps 120
 python3 giro_abm_piloto.py --scenario abstracto --seed 7 --steps 120 --out ./salida
 python3 giro_abm_piloto.py --modelo v2 --scenario penalolen_manzanas --seed 7 --steps 120
+python3 giro_abm_piloto.py --modelo v3 --scenario penalolen_manzanas --seed 7 --steps 120 --replicas 40 --out ./salida-v3
 ```
 
-Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`. `--ruteo optimizado` solo aplica a `penalolen_manzanas`. Sin `--modelo`, corre v1. `--modelo v2` lee `data/modelo_v2.yaml`. En manzanas, `--ira-nueva` y `--frecuencia` aplican solo a v2.
+Genera mapa PNG, series PNG, `piloto-resumen.txt` y `piloto-series.csv`. `--ruteo optimizado` solo aplica a `penalolen_manzanas`. Sin `--modelo`, corre v1. `--modelo v2` lee `data/modelo_v2.yaml`. En manzanas, `--ira-nueva` y `--frecuencia` aplican solo a v2. `--modelo v3` escribe la tabla de comparación; `--replicas 200` queda disponible.
 
 ## Ruteo optimizado (OR-Tools)
 
